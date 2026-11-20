@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.firebase/
+*-debug.log
+firepit-log.txt
+CLAUDE.md
+.env.local
+AGENTS.md
