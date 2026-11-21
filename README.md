@@ -1,3 +1,5 @@
+<p align="center"><img src="brand/commonplace-book-logo-with-name-white-bg.png" alt="Commonplace Book" width="440"></p>
+
 # Commonplace Book
 
 Read a photographed book page and its marginalia in desktop Chrome. This first milestone exercises the private extraction path through Firebase AI Logic. The transcription lasts until the next scan or page reload.
