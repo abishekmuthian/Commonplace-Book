@@ -28,6 +28,12 @@ Derived tokens in `src/style.css`: `--ink-soft` (`#4A4A4A`) for secondary text, 
 - **Indie Flower (Regular 400)** is for headings at **28 px (1.75rem) and larger** only. Its thin strokes fade below that.
 - All body text, labels, buttons, inputs and transcribed values use the plain sans-serif stack (`--font-body`).
 
+### Motion
+
+- The only animation is the hybrid AI flight in `src/HybridFlight.tsx`. Follow the **Motion** section of `brand/README.md` for any change.
+- Animate only `transform` and `opacity` (Web Animations API, measured once with FLIP), and honour `prefers-reduced-motion` with fades only.
+- Keep it truthful: printed text moves to Cloud AI only when the person sends it, and the photo and handwriting never go there.
+
 ### Logo
 
 - The mark on its own works down to **24 px wide**. At 16 px it is acceptable only as a favicon.

@@ -4,6 +4,7 @@ import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signO
 import { configureFirebase } from "./firebase";
 
 import { enrichPassage } from "./ai/hybrid";
+import type { CloudState } from "./HybridFlight";
 
 function accountError(error: unknown) {
   if (error instanceof FirebaseError) {
@@ -22,7 +23,7 @@ function accountError(error: unknown) {
   return error instanceof Error ? error.message : "Account access failed. Please try again.";
 }
 
-export function CloudEnrichment({ passage, header }: { passage: string; header: string }) {
+export function CloudEnrichment({ passage, header, onCloud }: { passage: string; header: string; onCloud?: (state: CloudState) => void }) {
   const [printedPassage, setPrintedPassage] = useState(passage);
   const [printedHeader, setPrintedHeader] = useState(header);
   const [result, setResult] = useState<Awaited<ReturnType<typeof enrichPassage>>>();
@@ -59,9 +60,12 @@ export function CloudEnrichment({ passage, header }: { passage: string; header: 
     setBusy(true);
     setMessage("");
     setResult(undefined);
+    onCloud?.("sending");
     try {
       setResult(await enrichPassage(printedPassage, printedHeader));
+      onCloud?.("sent");
     } catch (error) {
+      onCloud?.("idle");
       setMessage(accountError(error));
     } finally {
       setBusy(false);

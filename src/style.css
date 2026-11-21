@@ -57,3 +57,51 @@ dd { margin: .2rem 0 1rem; white-space: pre-wrap; overflow-wrap: anywhere; paddi
 .account small { flex-basis: 100%; }
 section[aria-label="Cloud AI"] label { display: block; margin-bottom: 1rem; }
 section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-height: 6rem; box-sizing: border-box; margin-top: .5rem; }
+
+/* Hybrid AI animation (src/HybridFlight.tsx). Motion rules are in brand/README.md under "Motion".
+   Only transform and opacity animate. Yellow sits behind or under ink, never as text. */
+.flight { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(1rem, 3vw, 2rem); align-items: start; margin-top: 1.5rem;
+  background: var(--paper); border: 1px solid var(--pencil); border-radius: .4rem; padding: clamp(1rem, 3vw, 2rem); }
+.flight-photo { position: relative; width: min(100%, calc(62vh * var(--ar, .75))); max-width: 100%; justify-self: center; border: 1px solid var(--pencil);
+  border-radius: .3rem; background: var(--paper); overflow: hidden; contain: layout paint; }
+.flight-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.flight-scan { position: absolute; inset: 0 0 auto; height: 14%; background: var(--highlight); mix-blend-mode: multiply; opacity: 0; pointer-events: none; }
+.flight-hole { position: absolute; inset: 0; pointer-events: none; }
+.flight-hole > div { position: absolute; box-sizing: border-box; border: 2px dashed var(--ink-rule); border-radius: .35rem; background: rgb(255 255 255 / .55); }
+.flight-mark { position: absolute; background: var(--highlight); mix-blend-mode: multiply; opacity: .55; transform-origin: left center; pointer-events: none; }
+
+.flight-dests { display: grid; gap: 1rem; min-width: 0; }
+.flight-dest { background: var(--paper); border: 2px solid var(--ink); border-radius: .6rem .9rem .5rem .8rem; padding: .85rem 1rem 1rem; min-width: 0; }
+.flight-dest.cloud { border-style: dashed; border-color: var(--ink-rule); }
+.flight-dest .flight-head { display: flex; align-items: center; gap: .6rem; }
+.flight-dest .flight-head svg { width: 2.6rem; height: 2rem; flex: none; color: var(--ink); }
+.flight-dest strong { display: block; font-size: 1rem; line-height: 1.25; }
+.flight-dest small { display: block; color: var(--ink-soft); font-size: .85rem; line-height: 1.3; }
+.flight-tray { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin-top: .75rem; min-height: 8.5rem; }
+.flight-dest.cloud .flight-tray { min-height: 10rem; }
+
+.flier { position: relative; transform-origin: 0 0; min-width: 0; max-width: 100%; }
+.flier.flying { z-index: 2; will-change: transform, opacity; }
+.flight-chip { display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; line-height: 1.3; padding: .3rem .55rem;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: .3rem; }
+.flight-chip.waiting { border-style: dashed; border-color: var(--ink-rule); color: var(--ink-soft); }
+.flight-thumb { width: 2.2rem; height: auto; border: 1px solid var(--pencil); border-radius: .15rem; flex: none; }
+.flight-note { width: 100%; max-width: 20rem; }
+.flight-crop { display: block; width: 100%; height: auto; background: var(--paper); border: 1px solid var(--ink); border-radius: .2rem;
+  box-shadow: 0 .4rem 0 -.1rem var(--highlight); }
+.flight-slip { width: 100%; max-width: 20rem; box-sizing: border-box; font-size: .82rem; line-height: 1.4; padding: .45rem .65rem;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: .25rem; box-shadow: inset 3px 0 0 var(--highlight); overflow-wrap: anywhere; }
+.flight-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; }
+.flight-slip b { display: block; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); }
+
+@media (max-width: 640px) {
+  .flight { grid-template-columns: minmax(0, 1fr); }
+  .flight-photo { width: min(100%, calc(48vh * var(--ar, .75))); }
+  .flight-dests { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; align-items: start; }
+  .flight-dest { padding: .7rem; }
+  .flight-tray, .flight-dest.cloud .flight-tray { min-height: 0; }
+  .flight-text { -webkit-line-clamp: 3; line-clamp: 3; }
+  .flight-dest .flight-head { flex-direction: column; align-items: flex-start; gap: .3rem; }
+  .flight-dest .flight-head svg { width: 2rem; height: 1.6rem; }
+}
+@media (max-width: 380px) { .flight-dests { grid-template-columns: minmax(0, 1fr); } }

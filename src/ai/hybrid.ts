@@ -1,7 +1,7 @@
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from "firebase/ai";
 import { configureFirebase } from "../firebase";
-import { parseFields, prompt, schema } from "./prompts";
+import { parseFields, prompt, schema, type Region } from "./prompts";
 
 let model: ReturnType<typeof getGenerativeModel> | undefined;
 
@@ -13,24 +13,46 @@ export async function initDeviceModel(onProgress: (progress: number) => void) {
   await model.initializeDeviceModel(onProgress);
 }
 
-export async function extractEntry(file: File) {
-  if (!model) throw new Error("Prepare the local model first.");
+export type Photo = { bitmap: ImageBitmap; canvas: HTMLCanvasElement; previewUrl: string };
+
+/** Decodes the photo once and makes the 768 px copy the model reads. The preview shows exactly that copy. */
+export async function preparePhoto(file: File): Promise<Photo> {
   if (!["image/jpeg", "image/png"].includes(file.type)) throw new Error("Choose a JPEG or PNG photo.");
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  try {
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Chrome could not prepare this photo.");
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  } finally {
+  const context = canvas.getContext("2d");
+  if (!context) {
     bitmap.close();
+    throw new Error("Chrome could not prepare this photo.");
   }
-  const data = canvas.toDataURL("image/png").split(",")[1];
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+  if (!blob) {
+    bitmap.close();
+    throw new Error("Chrome could not prepare this photo.");
+  }
+  return { bitmap, canvas, previewUrl: URL.createObjectURL(blob) };
+}
+
+/** Cuts a region out of the full-resolution photo once, at most 720 px wide, for the animation. */
+export function cropRegion(bitmap: ImageBitmap, region: Region) {
+  const sx = Math.round(region.x * bitmap.width), sy = Math.round(region.y * bitmap.height);
+  const sw = Math.max(1, Math.min(bitmap.width - sx, Math.round(region.width * bitmap.width)));
+  const sh = Math.max(1, Math.min(bitmap.height - sy, Math.round(region.height * bitmap.height)));
+  const resizeWidth = Math.min(sw, 720);
+  return createImageBitmap(bitmap, sx, sy, sw, sh, { resizeWidth, resizeHeight: Math.max(1, Math.round(sh * resizeWidth / sw)), resizeQuality: "high" });
+}
+
+export async function extractEntry(photo: Photo) {
+  if (!model) throw new Error("Prepare the local model first.");
+  const data = photo.canvas.toDataURL("image/png").split(",")[1];
   const { response } = await model.generateContent([prompt, { type: "inlineData", inlineData: { data, mimeType: "image/png" } }]);
-  return { fields: parseFields(response.text()), source: response.inferenceSource };
+  const { fields, regions } = parseFields(response.text());
+  const noteCrop = regions.note ? await cropRegion(photo.bitmap, regions.note).catch(() => undefined) : undefined;
+  return { fields, regions, noteCrop, source: response.inferenceSource };
 }
 
 export async function enrichPassage(passage: string, header: string) {
