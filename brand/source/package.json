@@ -1,0 +1,23 @@
+{
+  "name": "commonplace-book-brand",
+  "private": true,
+  "description": "Generates the Commonplace Book logo SVGs and PNGs.",
+  "scripts": {
+    "build": "node gen.cjs out && node fonts.cjs font-options && node final.cjs",
+    "previews": "node render.cjs out && node render.cjs out/a-colors"
+  },
+  "devDependencies": {
+    "@fontsource/architects-daughter": "^5.0.0",
+    "@fontsource/caveat": "5.0.8",
+    "@fontsource/gochi-hand": "^5.0.0",
+    "@fontsource/indie-flower": "^5.0.0",
+    "@fontsource/kalam": "^5.0.0",
+    "@fontsource/nanum-pen-script": "^5.0.0",
+    "@fontsource/patrick-hand": "^5.0.0",
+    "@fontsource/permanent-marker": "^5.0.0",
+    "@fontsource/shadows-into-light": "^5.0.0",
+    "opentype.js": "1.3.4",
+    "playwright": "^1.40.0",
+    "roughjs": "4.6.6"
+  }
+}
