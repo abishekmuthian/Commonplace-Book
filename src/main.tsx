@@ -32,8 +32,8 @@ function App() {
     }
   }
   return <main>
-    <header>Commonplace Book</header>
-    <h1>Read a marked page</h1>
+    <header><a href="/" aria-label="Commonplace Book home"><img src="/logo-with-name.svg" alt="Commonplace Book" width="250" height="104"/></a></header>
+    <h1>Read a <span>marked</span> page</h1>
     <p>Choose a close crop of a book page to transcribe your handwriting and the passage you underlined.</p>
     <section aria-label="Page capture">
       {ready ? <label>Page photo <input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={event => {
@@ -44,7 +44,7 @@ function App() {
       <p role="status">{status}</p>
       <details><summary>Chrome setup</summary><p>Use desktop Google Chrome 139 or later. Enable the multimodal Prompt API at <code>chrome://flags/#prompt-api-for-gemini-nano-multimodal-input</code>, relaunch Chrome, and check the model at <code>chrome://on-device-internals</code>.</p></details>
     </section>
-    {result && <section><h2>Transcription</h2><p>Inference source · {result.source ?? "Unreported by SDK"}</p><dl>{result.fields.map(field => <div key={field.label}><dt>{field.label}</dt><dd>{field.value || "—"}</dd></div>)}</dl>
+    {result && <section><h2>Transcription</h2><p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p><dl>{result.fields.map(field => <div key={field.label}><dt>{field.label}</dt><dd>{field.value || "—"}</dd></div>)}</dl>
       <button aria-expanded={cloudOpen} onClick={() => setCloudOpen(!cloudOpen)}>{cloudOpen ? "Close Cloud AI" : "Use Cloud AI"}</button>
       {cloudOpen && <CloudEnrichment passage={result.fields.find(field => field.key === "underlined_passage")?.value ?? ""}
         header={result.fields.find(field => field.key === "page_header")?.value ?? ""} />}
