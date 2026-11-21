@@ -5,6 +5,5 @@ dist/
 .firebase/
 *-debug.log
 firepit-log.txt
-CLAUDE.md
 .env.local
 AGENTS.md
