@@ -80,6 +80,6 @@ export function CloudEnrichment({ passage, header }: { passage: string; header: 
     {user && <button disabled={busy || !printedPassage.trim()} onClick={() => void enrich()}>Send printed text</button>}
     {message && <small role="status">{message}</small>}
     </div>
-    {result && <div><h3>Passage notes</h3><p>{result.text}</p><p>Inference source · {result.source ?? "Unreported by SDK"}</p></div>}
+    {result && <div><h3>Passage notes</h3><p>{result.text}</p><p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p></div>}
   </section>;
 }
