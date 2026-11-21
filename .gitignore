@@ -6,4 +6,4 @@ dist/
 *-debug.log
 firepit-log.txt
 .env.local
-AGENTS.md
+CLAUDE.md
