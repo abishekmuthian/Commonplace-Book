@@ -36,6 +36,17 @@ PNGs are transparent unless the name says `white-bg`. The web app uses copies in
 
 The dashed outline is ink at 60% opacity. Never use the yellow as a text colour, because it has too little contrast on white.
 
+## Motion
+
+The app has one animation, in `src/HybridFlight.tsx`. It retells the logo's idea with the reader's own page: the handwritten note lifts out of the photo and stays on this device, and the printed passage travels to Cloud AI as text.
+
+- **Truthful order.** The photo goes to the device first and a highlighter band sweeps it while the model reads. When the result arrives, the real handwriting is cut from the photo, leaves a dashed outline behind (like the logo) and settles in "On this device". The passage is marked with a highlighter swipe. It flies to "Cloud AI" only when the person presses **Send printed text**, and returns if sending fails.
+- **Real crops, with a fallback.** The on-device model returns boxes for the note and the passage. Boxes that are missing or implausible are dropped, and the note is shown as transcribed text instead of the cut-out ink.
+- **Feel.** Lifts tilt a few degrees and follow a short arc, like a note being picked up. Ease `cubic-bezier(.2,.7,.2,1)`, 0.7 to 1 s per move, about 2.5 s in total after the result arrives.
+- **Performance.** Animate only `transform` and `opacity` with the Web Animations API. Measure each move once (FLIP): render the item in its final place, then animate it from where it came from. Crop once from the decoded bitmap. Set `will-change` only while moving. A resize mid-move jumps to the end state.
+- **Reduced motion.** With `prefers-reduced-motion: reduce`, nothing moves or sweeps. Items fade in where they end up.
+- **Colour and type.** Same palette and rules as everything else: yellow only behind or under ink, no new colours, no sparkles or AI symbols. The animation is decorative (`aria-hidden`); the status line says each step in words.
+
 ## Typography
 
 The wordmark is set in **Indie Flower (Regular 400)**, a free Google Font under the SIL Open Font License. In the logo files it is converted to outlines, so the font doesn't need to be installed. "Commonplace" and "Book" sit on two lines, left-aligned, with a highlighter-yellow underline under "Book". Use a plain sans-serif for body text.
