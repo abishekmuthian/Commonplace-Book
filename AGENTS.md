@@ -2,6 +2,14 @@
 
 Commonplace Book is a web app for desktop Chrome that reads photos of book pages with handwritten notes and turns them into commonplace entries, using Firebase AI Logic (on-device first, cloud for printed text only). `PLAN.md` has the plan and `README.md` has setup steps.
 
+## Page flow
+
+1. **Automatic selection.** Every upload runs `extractEntry` once on the device. `HybridFlight` and the Transcription section show the result. A passage is enriched automatically unless it is empty or held for review.
+2. **Held for review.** If the passage has exactly the same words as a handwritten note, `parseFields` sets `needsReview`. The passage is not sent, because the app can't tell print from handwriting there, and sending the note would leak it.
+3. **Manual selection.** **Draw my own boxes** replaces the animation and transcription with `ManualSelection` on the same photo. It doesn't rescan. See **Manual selection** below. A new upload returns to automatic selection.
+
+There is no mode picker before upload. The former Quick scan and Mixed annotations modes were removed. Older diagnostics exports may still contain their fields `noteMode`, `annotationCounts` and `locatedCount`.
+
 ## Design spec (required for all UI work)
 
 **Every future UI addition must follow the design spec in [`brand/README.md`](brand/README.md).** That file is the source of truth. The summary below is for quick reference only. If the two disagree, `brand/README.md` wins, so update this summary to match it. If a change needs something the spec doesn't cover, ask before inventing a new colour, font or logo treatment, and update `brand/README.md` in the same pull request once it's agreed.
@@ -30,7 +38,7 @@ Derived tokens in `src/style.css`: `--ink-soft` (`#4A4A4A`) for secondary text, 
 
 ### Motion
 
-- The only animation is the upload animation in `src/HybridFlight.tsx`. See **Upload animation** below and the **Motion** section of `brand/README.md`.
+- The only animation is the upload animation in `src/HybridFlight.tsx`. See **Upload animation** below and the **Motion** section of `brand/README.md`. Manual selection has no animation: boxes follow the pointer directly.
 - Animate only `transform` and `opacity`, and honour `prefers-reduced-motion` with fades only.
 
 ### Logo
@@ -50,15 +58,17 @@ When a page photo is uploaded, `src/HybridFlight.tsx` shows the hybrid split as 
 1. **Upload.** The 768 px copy of the photo (exactly what the model reads) slides into **On this device**. A highlighter band sweeps the photo and loops until the on-device result arrives.
 2. **Result.** A dashed outline appears where the handwriting was, like the logo. The real handwriting, cut from the photo, lifts out with a small tilt and settles in the device tray.
 3. **Passage.** A highlighter swipe marks the underlined passage. **Cloud AI** shows "Printed passage ready".
-4. **Send.** Only when the person presses **Send printed text** (`CloudEnrichment` calls `onCloud("sending")`) does the passage fly into Cloud AI, as a text slip with the header. On success it reads "sent as text". On failure it goes back to "ready".
+4. **Send.** When automatic enrichment starts, `CloudEnrichment` calls `onCloud("sending")` and the passage flies into Cloud AI, as a text slip with the header. On success it reads "sent as text". On failure it goes back to "ready".
 
 ### Where the crop comes from
 
-- The on-device call (`extractEntry` in `src/ai/hybrid.ts`) asks for `handwritten_note_box` and `underlined_passage_box` as `[ymin, xmin, ymax, xmax]` on a 0–1000 scale, in the same JSON schema as the four text fields. There's no second model call.
+- The on-device call (`extractEntry` in `src/ai/hybrid.ts`) asks for the first handwritten note, underlined or highlighted printed passage, running header and page number as separate strings. The final `additional_handwritten_notes` array holds `text` and `box` for each further handwritten comment in reading order. Keep the first note and passage ahead of that array. Putting the array first caused Chrome to classify printed paragraphs as notes on a single-note page. The prompt says that a pen line of any colour just below printed words underlines them, even between printed lines or reached by a margin bracket or arrow, and that a bracket or arrow alone marks nothing. It also says that underlined, highlighted or pointed-at typeset text is never handwriting. Each note box and the page’s `underlined_passage_box` use `[ymin, xmin, ymax, xmax]` on a 0–1000 scale. Automatic selection makes no second model call. Manual selection (below) makes one on-device call per box the reader draws or changes.
 - `parseRegion` in `src/ai/prompts.ts` drops boxes that are malformed, inverted, tiny or cover most of the page.
-- `preparePhoto` decodes the file once. `cropRegion` cuts the note from the full-resolution bitmap, at most 720 px wide, and the bitmap is closed afterwards. The previous preview URL and crop are released on the next upload.
-- **Text fallback.** Without a usable note box, the note appears as its transcribed text, labelled "stays here". Without a passage box, the passage slip starts from the whole photo. Never fake a crop.
-- The model's box accuracy hasn't been verified on real Chrome yet. Check it with real pages before changing the prompt.
+- If a note box and the passage box overlap by more than half of the smaller one (`overlapRatio` in `src/ai/prompts.ts`), `extractEntry` drops both, keeping the other notes independent. They are different parts of the page, so heavy overlap means at least one is misplaced.
+- After parsing, `extractEntry` checks each remaining box against the same downscaled photo the model read. `hasTextEvidence` in `src/ai/region-evidence.ts` looks for rows with stroke-like contrast near both the top and bottom of the box. This rejects blank crops and boxes with large blank vertical margins. A box around unrelated text can still pass.
+- `preparePhoto` decodes the file once. `cropRegion` cuts the note from the full-resolution bitmap, at most 720 px wide, and the bitmap is closed afterwards. The previous preview URL and all crops are released on the next upload.
+- **Text fallback.** Without a usable note box, the note appears as its transcribed text, labelled "stays here". Without a usable passage box, skip the highlight and start the passage slip from the whole photo when the user sends it. Never fake a crop.
+- On real Chrome the boxes are rough and vary between runs of the same page. A box can land partly on the note and partly on printed text and still pass `hasTextEvidence`. The diagnostics log records `noteBoxes` in note order and `passageBox` (`accepted`, `missing`, `overlap` or `no_evidence`) for each scan. It also records `passageText`: `present`, `empty` when the model returned no marked passage, or `repeats_handwriting` when `parseFields` dropped a passage that matched the end of a note. Check those on real pages before changing the prompt.
 
 ### Design rules
 
@@ -86,8 +96,42 @@ When a page photo is uploaded, `src/HybridFlight.tsx` shows the hybrid split as 
 
 ### Testing it without Chrome's model
 
-Chrome's on-device model can't run in headless or cloud browsers. To test the animation, stub `window.LanguageModel` (`availability` returns `"available"`, and `create().prompt()` returns the schema JSON with boxes) in a Playwright init script, and use dummy values in `.env.local`. Check desktop and 390 px widths, reduced motion, and a response with empty boxes. Screenshots from PR #4 are in `docs/screenshots/hybrid-flight/`.
+Chrome's on-device model can't run in headless or cloud browsers. To test the animation, stub `window.LanguageModel` (`availability` returns `"available"`, and `create().prompt()` returns the schema JSON with boxes) in a Playwright init script, and use dummy values in `.env.local`. Check desktop and 390 px widths, reduced motion, and a response with empty boxes. For crop regressions, use a photo fixture with visible strokes and stub three boxes in separate runs: one tightly around the strokes, one over blank background, and one extending far above the strokes. Check that only the first produces a crop or highlight and that the other two preserve the transcribed text. Also stub a note box mostly inside the passage box, such as note `[255,18,520,330]` and passage `[260,40,700,640]`, and check that neither the crop nor the highlight appears. Screenshots from PR #4 are in `docs/screenshots/hybrid-flight/`.
+
+For a real-model regression check, scan the Periyar page with the handwritten question about Marxism and the arrow to four underlined lines. Expect one handwritten comment including its wrapped ending, the marked printed passage through “women’s liberation”, the printed running header and page 21. The following paragraph beginning “On his return” belongs in neither transcription. Repeat the scan and also check a page with several distinct handwritten comments.
+
+The Epicureanism page is a known automatic-selection failure. It has a green note, “But is Epicureanism really about pleasure?…”. A red bracket leads from it to an arrow and to underlines under list item “1. Seeking pleasure: Think of Hedonism and some ideas from Epicureanism.” Automatic selection usually returns an empty passage, or the same words with overlapping boxes as both note and passage, which is held for review. Prompt changes didn't fix this. Check that drawing a passage box over item 1 and a note box over the green note reads both correctly. Item 2, “Finding pleasure in duty”, should appear in neither.
+
+Stubbed model outputs only exercise parsing, rendering and routing.
+
+## Manual selection
+
+Chrome's on-device model often confuses printed and handwritten text on a whole page. **Draw my own boxes** in `src/ManualSelection.tsx` lets the reader fix the automatic selection on the same photo without rescanning.
+
+- `boxesFromAuto` in `src/ai/annotations.ts` pre-draws the accepted automatic note and passage boxes and the edge tabs from `findEdgeTabs` in `src/ai/page-tabs.ts`. Rejected automatic boxes are not pre-drawn.
+- Box types are printed passage, handwritten note, sticky note and page tab. `readBox` in `src/ai/hybrid.ts` reads each box on the device from a crop of the full-resolution page (`decodePage`), at most 768 px on its longest side, with a prompt for that box type and a `{ text }` schema. Read again whenever a box is drawn, moved, resized or relabelled. Text edits never trigger a read.
+- All on-device calls go through the `serial` queue in `src/ai/hybrid.ts`, because the SDK's `promptOptions` and `createOptions` objects are shared between calls.
+- Only ticked printed passages and the header leave the device, as text, after the reader confirms them. The photo, crops and note text stay local. Any change clears the confirmation.
+- Input uses Pointer Events with pointer capture, so mouse, touch and pen share one path. The photo has `touch-action: none`. Moves are coalesced to one update per animation frame, and the photo rectangle is measured once per drag. Drags smaller than the `parseRegion` minimum are discarded.
+- On coarse pointers, handles have a hit area of at least 44 px. Keyboard users can add a box, move it with the arrow keys, resize it with Shift and the arrow keys, and delete it with Delete. Escape cancels a drag.
+- Scroll anchoring is turned off while manual selection is open, because the growing list would otherwise scroll the page under the pen.
+- Nothing animates. See **Manual selection** in `brand/README.md` for the box styles.
+- `tests/manual_selection.py` covers automatic selection followed by manual selection. It tests mouse drawing at 1100 px, touch drawing through CDP at 390 px, reduced motion, keyboard use, the cloud payload, Books API cover choice and placeholders, and the log. It stubs `window.LanguageModel`, the Firebase and Books API requests and the cover images.
+
+## Book details
+
+- After passage enrichment succeeds, `lookupBook` in `src/ai/hybrid.ts` sends the printed passage and running header to Cloud AI for a Google Search–grounded lookup. The title and author from enrichment are optional hints. Run lookup even when both are empty. Keep the photo and handwritten note on the device.
+- Treat the running header as a possible chapter title. Use the passage subject and publisher or library catalogues to identify the containing book. Display a match only when the parsed edition has a title and the response includes a web grounding source.
+- In `src/BookDetails.tsx`, show the cover and available title, author, publisher, year and checksum-valid ISBN-13. Keep search terms and suggestion widgets out of the panel. Use the existing handwritten section heading, body font and highlighter-mono tokens.
+- Try the Orient BlackSwan publisher cover for its editions first. Next try the Google Books volume found by `searchGoogleBooks` in `src/ai/book-covers.ts` (`google_books_search`). That search uses the Books API key `VITE_GOOGLE_BOOKS_API_KEY` and runs only for a displayed match. It first searches by main title and author surname. Among the results, it takes the volume carrying the lookup's ISBN, then an exact main-title match, then one differing only in a leading article. Lookalikes such as summaries don't match. A separate ISBN query runs only when the title search finds nothing. Google Books often lacks the ISBNs of Indian and regional editions, so a title match may show another edition's cover. A single query is the common case. After that, try the volume ID Gemini supplied (`google_books`), then Open Library by ISBN. If an image fails, try the next candidate. Google Books serves unknown volumes as a successful 128 × 170 "image not available" picture, so `BookDetails` treats that size as a failure. Send the Books API only the edition's ISBN, title and author. Keep the edition details visible when all covers fail.
+- Regression example: the printed header “The Complete Rationalist as Anti-philosopher” and passage about Periyar and Marxist theory identify *Periyar: A Study in Political Atheism* by Karthick Ram Manoharan (Orient BlackSwan, 2022, ISBN 9789354421679). Use this as a test case. Keep lookup logic independent of the example.
+
+## Scan diagnostics
+
+When investigating a reported scan, check the available export from **Settings → Download log**. It covers the last 20 scans in that browser. Read `cloud` for passage enrichment and `book_lookup` for the subsequent identification attempt. `manual` records opening manual selection and confirming it, with `boxCounts` per type. `box_read` records each on-device box read with its `boxKind` and outcome. `book_cover` follows a matched lookup with the same `attempt`. Its first event lists `coverSources` in the order they will be tried, plus `isbnClue` and `volumeIdClue` (`valid`, `invalid` or `missing`). It also records `coverSearch` (`matched_title_isbn`, `matched_title`, `matched_isbn`, `no_match`, `request_error` or `not_configured`), with `coverSearchStatus` for an HTTP failure. If there are no candidates, it is `skipped` with reason `no_candidates`. Each image then logs `succeeded`, with `coverSource` and the loaded `imageWidth` × `imageHeight`, or `failed`. A Google Books 128 × 170 image is its "image not available" placeholder. It is logged as `failed` with reason `placeholder`, and the next candidate is tried. Browsers don't expose the HTTP status of a failed image. Keep cover URLs, identifiers, search terms and the API key out of the log. Older exports may lack lookup events.
+
+Keep each lookup attempt and retry traceable through its start and outcome. Record which clues were present, the usable source count, the outcome reason and available SDK error code or HTTP status. Preserve the distinction between an explicit no-match, missing sources, an unusable response and a request failure. Keep photos, transcriptions, search queries, prompts and raw responses out of the log.
 
 ## Checks
 
-Run `npm test` (type check) and `npm run build` before opening a pull request.
+Run `npm test` (type check) and `npm run build` before opening a pull request. For UI, selection, cloud or cover changes, also run `python tests/manual_selection.py`. It needs Playwright for Python, Pillow and desktop Google Chrome. Without a local install, use `uv run --no-project --with playwright --with pillow python tests/manual_selection.py`. It builds a temporary bundle with dummy configuration and makes no real network requests.

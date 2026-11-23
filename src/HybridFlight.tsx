@@ -10,9 +10,9 @@ import type { Region } from "./ai/prompts";
  */
 
 export type FlightResult = {
-  regions: { note?: Region; passage?: Region };
-  noteCrop?: ImageBitmap;
-  note: string;
+  needsReview?: boolean;
+  notes: { text: string; region?: Region; crop?: ImageBitmap }[];
+  passageRegion?: Region;
   passage: string;
   header: string;
 };
@@ -111,7 +111,7 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
     return () => removeEventListener("resize", finish);
   }, []);
 
-  const { note, passage } = result?.regions ?? {};
+  const passage = result?.passageRegion;
   const at = (region?: Region) => () => regionRect(photo.current, region);
   const motion = !reducedMotion();
   const lift = 300, mark = 1300, ready = 1900;
@@ -120,9 +120,9 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
     <div className="flight-photo" ref={photo} style={{ aspectRatio: `${width} / ${height}`, ["--ar" as string]: width / height }}>
       <img src={previewUrl} alt="" width={width} height={height} decoding="async" />
       <div className="flight-scan" ref={scan} />
-      {note && result?.noteCrop && <Fade className="flight-hole">
+      {result?.notes.map(({ region: note, crop }, index) => note && crop && <Fade key={index} className="flight-hole">
         <div style={{ left: pct(note.x), top: pct(note.y), width: pct(note.width), height: pct(note.height) }} />
-      </Fade>}
+      </Fade>)}
       {passage && <Mark region={passage} delay={mark} />}
     </div>
 
@@ -134,11 +134,11 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
             <img src={previewUrl} alt="" className="flight-thumb" style={{ aspectRatio: `${width} / ${height}` }} />
             <span>{result ? "Page photo read" : "Reading page photo…"}</span>
           </Flier>
-          {result && (result.noteCrop && note
-            ? <Flier from={at(note)} delay={lift} duration={1000} tilt={-6} className="flight-note">
-                <Crop bitmap={result.noteCrop} />
+          {result?.notes.map(({ text, region, crop }, index) => crop && region
+            ? <Flier key={index} from={at(region)} delay={lift} duration={1000} tilt={-6} className="flight-note">
+                <Crop bitmap={crop} />
               </Flier>
-            : result.note && <Fade delay={lift} className="flight-slip"><b>Handwritten note · stays here</b><span className="flight-text">{result.note}</span></Fade>)}
+            : <Fade key={index} delay={lift} className="flight-slip"><b>Handwritten note · stays here</b><span className="flight-text">{text}</span></Fade>)}
         </div>
       </div>
 
@@ -146,7 +146,7 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
         <div className="flight-head"><CloudIcon /><div><strong>Cloud AI</strong><small>Gemini, printed text only</small></div></div>
         <div className="flight-tray">
           {result && result.passage && cloud === "idle" && <Fade delay={motion ? ready : 0} className="flight-chip waiting">
-            <span>Printed passage ready. Review it, then send.</span>
+            <span>{result.needsReview ? "Review marked text before sending." : "Printed passage ready."}</span>
           </Fade>}
           {result && result.passage && cloud !== "idle" && <>
             <Flier from={at(passage)} tilt={4} duration={900} className="flight-slip">
@@ -156,7 +156,7 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
               <span>Header · {truncate(result.header, 60)}</span>
             </Flier>}
           </>}
-          {result && !result.passage && <Fade delay={motion ? ready : 0} className="flight-chip waiting"><span>No underlined passage found. Nothing to send.</span></Fade>}
+          {result && !result.passage && <Fade delay={motion ? ready : 0} className="flight-chip waiting"><span>No marked passage found. Nothing to send.</span></Fade>}
         </div>
       </div>
     </div>

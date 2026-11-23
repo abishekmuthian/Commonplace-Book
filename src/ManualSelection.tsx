@@ -1,0 +1,318 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { boxKinds, countBoxes, kindLabels, type BoxKind, type PageBox } from "./ai/annotations";
+import { decodePage, readBox, type PageArea } from "./ai/hybrid";
+import { ExtractionResponseError, type Region } from "./ai/prompts";
+import { CloudEnrichment } from "./CloudEnrichment";
+import { record } from "./diagnostics";
+
+/*
+ * Manual selection: the reader draws, moves and resizes boxes on the page photo with a mouse, touch, pen
+ * or keyboard. Each box is cut from the full-resolution photo and read on this device. Only printed
+ * passages the reader ticks and confirms are sent to Cloud AI, as text. Nothing here animates.
+ */
+
+type Props = {
+  scan: string; file: File; area?: PageArea; photoUrl: string;
+  boxes: PageBox[]; header: string; pageNumber: string;
+};
+type Corner = "nw" | "ne" | "sw" | "se";
+type Drag = {
+  mode: "draw" | "move" | "resize"; id?: string; corner?: Corner; pointerId: number;
+  rect: DOMRect; start: { x: number; y: number }; origin?: Region; region?: Region;
+};
+
+const groups = [
+  { name: "Printed passages", kinds: ["passage"] },
+  { name: "Notes", kinds: ["note"] },
+  { name: "Page markers", kinds: ["sticky", "tab"] },
+] as const;
+const corners: Corner[] = ["nw", "ne", "sw", "se"];
+// The smallest box worth reading, matching the limits for the model's own boxes (parseRegion).
+const MIN_W = .03, MIN_H = .015, STEP = .01;
+const clamp = (n: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
+const usable = (r: Region) => r.width >= MIN_W && r.height >= MIN_H;
+const same = (a?: Region, b?: Region) => !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
+
+function span(a: { x: number; y: number }, b: { x: number; y: number }): Region {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+}
+
+export function ManualSelection(props: Props) {
+  const [boxes, setBoxes] = useState(props.boxes);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [nextKind, setNextKind] = useState<BoxKind>("passage");
+  const [included, setIncluded] = useState(() => new Set<string>());
+  const [draft, setDraft] = useState<Region>();
+  const [header, setHeader] = useState(props.header);
+  const [pageNumber, setPageNumber] = useState(props.pageNumber);
+  const [confirmed, setConfirmed] = useState<{ passage: string; header: string }>();
+  const surface = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag>(undefined);
+  const frame = useRef(0);
+  const bitmap = useRef<Promise<ImageBitmap>>(undefined);
+  const reads = useRef(new Map<string, AbortController>());
+  const timers = useRef(new Map<string, number>());
+  const editor = useRef<HTMLSelectElement>(null);
+
+  useEffect(() => {
+    const page = decodePage(props.file, props.area);
+    page.catch(() => {});
+    bitmap.current = page;
+    record(props.scan, "manual", "started", undefined, { boxCounts: countBoxes(props.boxes) });
+    const active = reads.current, pending = timers.current;
+    return () => {
+      cancelAnimationFrame(frame.current);
+      active.forEach(controller => controller.abort());
+      pending.forEach(timer => clearTimeout(timer));
+      void page.then(b => b.close(), () => {});
+    };
+  }, []);
+
+  const ordered = [...boxes].sort((a, b) => a.region.y - b.region.y || a.region.x - b.region.x);
+  const number = (id: string) => ordered.findIndex(b => b.id === id) + 1;
+  const selected = boxes.find(b => b.id === selectedId);
+  const reading = boxes.filter(b => b.status === "reading").length;
+  const chosen = ordered.filter(b => b.kind === "passage" && included.has(b.id));
+  const passage = chosen.map(b => b.text.trim()).filter(Boolean).join("\n\n");
+  const waiting = chosen.some(b => b.status === "reading");
+
+  function patch(id: string, change: Partial<PageBox>) {
+    setBoxes(list => list.map(b => b.id === id ? { ...b, ...change } : b));
+  }
+  function include(id: string, on: boolean) {
+    setIncluded(set => {
+      const next = new Set(set);
+      if (on) next.add(id); else next.delete(id);
+      return next;
+    });
+  }
+
+  async function read(id: string, region: Region, kind: BoxKind) {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    reads.current.get(id)?.abort();
+    const controller = new AbortController();
+    reads.current.set(id, controller);
+    patch(id, { status: "reading" });
+    setConfirmed(undefined);
+    record(props.scan, "box_read", "started", undefined, { boxKind: kind });
+    try {
+      if (!bitmap.current) throw new Error("Chrome could not prepare this photo.");
+      const text = await readBox(await bitmap.current, region, kind, controller.signal);
+      record(props.scan, "box_read", "succeeded", undefined, { boxKind: kind });
+      patch(id, { text, status: "ready" });
+    } catch (error) {
+      const aborted = controller.signal.aborted;
+      record(props.scan, "box_read", "failed", error, {
+        boxKind: kind, reason: aborted ? "aborted" : error instanceof ExtractionResponseError ? error.reason : "request_error",
+      });
+      // A newer read or a removal replaced this one.
+      if (!aborted) patch(id, { status: "failed" });
+    } finally {
+      if (reads.current.get(id) === controller) reads.current.delete(id);
+    }
+  }
+  /** Keyboard nudges arrive in bursts, so read once they settle. */
+  function readSoon(id: string, region: Region, kind: BoxKind) {
+    clearTimeout(timers.current.get(id));
+    reads.current.get(id)?.abort();
+    patch(id, { status: "reading" });
+    timers.current.set(id, window.setTimeout(() => void read(id, region, kind), 700));
+  }
+
+  function addBox(region: Region, kind: BoxKind, now: boolean) {
+    const box: PageBox = { id: crypto.randomUUID(), kind, region, text: "", status: "ready", drawn: true };
+    setBoxes(list => [...list, box]);
+    setSelectedId(box.id);
+    if (kind === "passage") include(box.id, true);
+    if (now) void read(box.id, region, kind); else readSoon(box.id, region, kind);
+    return box;
+  }
+  function remove(id: string) {
+    reads.current.get(id)?.abort();
+    clearTimeout(timers.current.get(id));
+    include(id, false);
+    setBoxes(list => list.filter(b => b.id !== id));
+    setSelectedId(undefined);
+    setConfirmed(undefined);
+  }
+  function changeKind(box: PageBox, kind: BoxKind) {
+    patch(box.id, { kind });
+    include(box.id, kind === "passage");
+    void read(box.id, box.region, kind);
+  }
+
+  // Pointer Events give mouse, touch and pen one code path. The photo rectangle is measured once per drag.
+  function point(event: PointerEvent, rect: DOMRect) {
+    return { x: clamp((event.clientX - rect.left) / rect.width), y: clamp((event.clientY - rect.top) / rect.height) };
+  }
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0 || drag.current) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const target = event.target as HTMLElement;
+    const corner = target.closest<HTMLElement>("[data-corner]")?.dataset.corner as Corner | undefined;
+    const id = target.closest<HTMLElement>("[data-box]")?.dataset.box;
+    const box = boxes.find(b => b.id === id);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const start = point(event, rect);
+    drag.current = box
+      ? { mode: corner ? "resize" : "move", id: box.id, corner, pointerId: event.pointerId, rect, start, origin: box.region }
+      : { mode: "draw", pointerId: event.pointerId, rect, start };
+    if (box) setSelectedId(box.id);
+    else event.preventDefault();
+  }
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d || event.pointerId !== d.pointerId) return;
+    const p = point(event, d.rect);
+    if (d.mode === "draw") d.region = span(d.start, p);
+    else if (d.origin && d.mode === "move") {
+      const o = d.origin;
+      d.region = { ...o, x: clamp(o.x + p.x - d.start.x, 0, 1 - o.width), y: clamp(o.y + p.y - d.start.y, 0, 1 - o.height) };
+    } else if (d.origin && d.corner) {
+      const o = d.origin;
+      const fixed = { x: d.corner.includes("w") ? o.x + o.width : o.x, y: d.corner.startsWith("n") ? o.y + o.height : o.y };
+      d.region = span(fixed, p);
+    }
+    // Coalesce pointer moves into one render per frame.
+    if (!frame.current) frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      const live = drag.current;
+      if (!live?.region) return;
+      if (live.mode === "draw") setDraft(live.region);
+      else if (live.id) patch(live.id, { region: live.region });
+    });
+  }
+  function finish(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const d = drag.current;
+    if (!d || event.pointerId !== d.pointerId) return;
+    drag.current = undefined;
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    setDraft(undefined);
+    if (d.mode === "draw") {
+      if (!cancelled && d.region && usable(d.region)) addBox(d.region, nextKind, true);
+      else if (!cancelled) setSelectedId(undefined);
+      return;
+    }
+    const box = boxes.find(b => b.id === d.id);
+    if (!box || !d.origin) return;
+    if (cancelled || !d.region || !usable(d.region) || same(d.region, d.origin)) {
+      patch(box.id, { region: d.origin });
+      return;
+    }
+    patch(box.id, { region: d.region });
+    void read(box.id, d.region, box.kind);
+  }
+  function onBoxKey(event: KeyboardEvent, box: PageBox) {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      remove(box.id);
+      return;
+    }
+    const delta = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    const r = box.region;
+    const region = event.shiftKey
+      ? { ...r, width: clamp(r.width + delta[0], MIN_W, 1 - r.x), height: clamp(r.height + delta[1], MIN_H, 1 - r.y) }
+      : { ...r, x: clamp(r.x + delta[0], 0, 1 - r.width), y: clamp(r.y + delta[1], 0, 1 - r.height) };
+    patch(box.id, { region });
+    setConfirmed(undefined);
+    readSoon(box.id, region, box.kind);
+  }
+
+  useEffect(() => {
+    if (!draft && !drag.current) return;
+    const escape = (event: globalThis.KeyboardEvent) => {
+      const d = drag.current;
+      if (event.key !== "Escape" || !d) return;
+      drag.current = undefined;
+      setDraft(undefined);
+      if (d.id && d.origin) patch(d.id, { region: d.origin });
+    };
+    addEventListener("keydown", escape);
+    return () => removeEventListener("keydown", escape);
+  });
+
+  const status = (b: PageBox) => b.status === "reading" ? "Reading on this device…" : b.status === "failed" ? "Couldn't read this box." : "";
+
+  return <section className="annotation-review manual-selection">
+    <h2>Draw your own boxes</h2>
+    <fieldset className="box-kinds">
+      <legend>Next box</legend>
+      {boxKinds.map(kind => <label key={kind}>
+        <input type="radio" name="next-box" checked={nextKind === kind} onChange={() => setNextKind(kind)} /> {kindLabels[kind]}
+      </label>)}
+    </fieldset>
+    <div className="review-layout">
+      <figure className="review-figure">
+        <div className="review-photo manual-photo" ref={surface} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+          onPointerUp={event => finish(event, false)} onPointerCancel={event => finish(event, true)}>
+          <img src={props.photoUrl} alt="Scanned page. Drag on it to draw a box." draggable={false} />
+          {ordered.map(b => <button key={b.id} type="button" data-box={b.id}
+            className={"manual-box " + b.kind} aria-pressed={b.id === selectedId}
+            aria-label={`${kindLabels[b.kind]} ${number(b.id)}. Arrow keys move it, Shift with arrows resizes it, Delete removes it.`}
+            style={{ left: pct(b.region.x), top: pct(b.region.y), width: pct(b.region.width), height: pct(b.region.height) }}
+            onClick={() => setSelectedId(b.id)} onKeyDown={event => onBoxKey(event, b)}>
+            <span className="manual-chip" aria-hidden="true">{number(b.id)}</span>
+            {b.id === selectedId && corners.map(c => <span key={c} data-corner={c} className={"manual-handle " + c} aria-hidden="true" />)}
+          </button>)}
+          {draft && <div className={"manual-box draft " + nextKind} aria-hidden="true"
+            style={{ left: pct(draft.x), top: pct(draft.y), width: pct(draft.width), height: pct(draft.height) }} />}
+        </div>
+        <figcaption>Drag on the photo to draw a box. Drag a box to move it, or its corners to resize it. Each box is read on this device.</figcaption>
+      </figure>
+      <div className="review-list">
+        {groups.map(group => {
+          const members = ordered.filter(b => (group.kinds as readonly BoxKind[]).includes(b.kind));
+          return members.length > 0 && <div key={group.name}><h3>{group.name}</h3>
+            <ul>{members.map(b => <li key={b.id}>
+              <button className="annotation-item" aria-pressed={b.id === selectedId} onClick={() => setSelectedId(b.id)}>
+                <strong>{number(b.id)} · {kindLabels[b.kind]}</strong>
+                {(b.text || status(b)) && <span>{status(b) || b.text}</span>}
+              </button>
+              {b.status === "failed" && <button className="retry" onClick={() => void read(b.id, b.region, b.kind)}>Retry reading</button>}
+              {b.kind === "passage" && <label className="include-mark"><input type="checkbox"
+                aria-label={`Include printed passage ${number(b.id)} in enrichment`} checked={included.has(b.id)}
+                onChange={event => { include(b.id, event.target.checked); setConfirmed(undefined); }} /> Include in enrichment</label>}
+            </li>)}</ul>
+          </div>;
+        })}
+        {!boxes.length && <p>No boxes yet. Draw one around a handwritten note or a printed passage.</p>}
+        <button onClick={() => {
+          addBox({ x: .3, y: .4, width: .4, height: .08 }, nextKind, false);
+          requestAnimationFrame(() => surface.current?.querySelector<HTMLElement>(".manual-box[aria-pressed=true]")?.focus());
+        }}>Add {kindLabels[nextKind].toLowerCase()} box</button>
+        <p role="status" className="source">{reading ? `Reading ${reading} ${reading === 1 ? "box" : "boxes"} on this device…` : ""}</p>
+      </div>
+    </div>
+    {selected && <fieldset className="review-editor">
+      <legend>Edit box {number(selected.id)}</legend>
+      <label htmlFor="box-kind">Box type</label>
+      <select id="box-kind" ref={editor} value={selected.kind} onChange={e => changeKind(selected, e.target.value as BoxKind)}>
+        {boxKinds.map(kind => <option key={kind} value={kind}>{kindLabels[kind]}</option>)}
+      </select>
+      <label>{selected.kind === "passage" ? "Printed text" : selected.kind === "note" ? "Note text" : "Visible label"}
+        <textarea rows={3} value={selected.text} disabled={selected.status === "reading"}
+          onChange={e => { patch(selected.id, { text: e.target.value }); setConfirmed(undefined); }} /></label>
+      <div className="review-actions">
+        <button onClick={() => void read(selected.id, selected.region, selected.kind)} disabled={selected.status === "reading"}>Read again</button>
+        <button onClick={() => remove(selected.id)}>Remove box</button>
+      </div>
+    </fieldset>}
+    <div className="review-fields">
+      <label>Printed running header<input value={header} onChange={e => { setHeader(e.target.value); setConfirmed(undefined); }} /></label>
+      <label>Page number<input value={pageNumber} onChange={e => { setPageNumber(e.target.value); setConfirmed(undefined); }} /></label>
+    </div>
+    {passage ? <div className="send-preview"><h3>Print to send to Cloud AI</h3>
+      <dl><dt>Running header</dt><dd>{header.trim() || "—"}</dd><dt>Selected passages</dt><dd>{passage}</dd></dl>
+      <button disabled={!!confirmed || waiting} onClick={() => {
+        record(props.scan, "manual", "succeeded", undefined, { boxCounts: countBoxes(boxes) });
+        setConfirmed({ passage, header: header.trim() });
+      }}>{waiting ? "Waiting for this device to finish reading" : "Enrich selected passages"}</button>
+    </div> : <p role="status">No printed passages selected. Your boxes stay on this device.</p>}
+    {confirmed && <CloudEnrichment scan={props.scan} {...confirmed} />}
+  </section>;
+}

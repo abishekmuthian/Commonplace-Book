@@ -17,8 +17,7 @@ export function configureFirebase() {
     if (!token) throw new Error("Add your registered App Check debug token to .env.local and restart Vite.");
     Object.assign(self, { FIREBASE_APPCHECK_DEBUG_TOKEN: token });
   }
-  const authDomain = import.meta.env.VITE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`;
-  const app = initializeApp({ projectId, apiKey, appId, authDomain });
+  const app = initializeApp({ projectId, apiKey, appId });
   initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
   configuredApp = app;
   return app;

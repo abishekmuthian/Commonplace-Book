@@ -1,20 +1,25 @@
-export const prompt = "This is a photo of a book page with a handwritten note. Extract the handwritten note exactly as written, only the printed text that is underlined, the printed running header, and the page number. Use empty strings for missing fields. Do not guess cut-off text. Also give the bounding box of the whole handwritten note, and of the underlined printed text, each as [ymin, xmin, ymax, xmax] with integers from 0 to 1000 relative to the image. Use an empty list for a box you cannot find.";
-export const labels = {
-  handwritten_note: "Handwritten note",
-  underlined_passage: "Underlined passage",
-  page_header: "Running header",
-  page_number: "Page number",
-};
-const boxes = ["handwritten_note_box", "underlined_passage_box"] as const;
+const singlePrompt = `This is a photo of a book page which may have a handwritten note. Extract the handwritten note exactly as written, only the printed text that is underlined or highlighted, the printed running header, and the page number. A pen line of any colour drawn just below printed words underlines them, even when it sits between two printed lines or a margin bracket or arrow leads to it. Include every printed line that has such a pen line under it. A bracket or arrow alone marks nothing. Underlining, highlighting or pointing at printed words does not make them handwriting. Typeset book text is never handwriting. Leave handwritten_note empty if there is no handwriting. Leave underlined_passage empty when there are no marked words. Use empty strings for missing fields. Do not guess cut-off text. Also give the bounding box of the whole handwritten note, and of the underlined or highlighted printed text, each as [ymin, xmin, ymax, xmax] with integers from 0 to 1000 relative to the image. Use an empty list for a box you cannot find.
+If there are more handwritten notes, put only those other handwritten comments and their boxes in additional_handwritten_notes, in reading order. Keep wrapped lines of the same comment together. Omit additional_handwritten_notes on pages with one or zero notes.`;
 const box = { type: "array", items: { type: "integer" }, maxItems: 4 };
-export const schema = {
-  type: "object",
-  properties: {
-    ...Object.fromEntries(Object.keys(labels).map(key => [key, { type: "string" }])),
-    ...Object.fromEntries(boxes.map(key => [key, box])),
+const properties = {
+  handwritten_note: { type: "string" },
+  underlined_passage: { type: "string" },
+  page_header: { type: "string" },
+  page_number: { type: "string" },
+  handwritten_note_box: box,
+  underlined_passage_box: box,
+};
+const noteList = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { text: { type: "string" }, box },
+    required: ["text", "box"], additionalProperties: false,
   },
-  required: [...Object.keys(labels), ...boxes],
-  additionalProperties: false,
+};
+export const quickFormat = {
+  prompt: singlePrompt,
+  schema: { type: "object", properties: { ...properties, additional_handwritten_notes: noteList }, required: Object.keys(properties), additionalProperties: false },
 };
 
 /** A region of the photo as fractions (0 to 1) of its width and height. */
@@ -35,15 +40,77 @@ export function parseRegion(value: unknown): Region | undefined {
   return { x: xmin, y: ymin, width, height };
 }
 
+/** The share of the smaller region that lies inside the other one (0 to 1). */
+export function overlapRatio(a: Region, b: Region) {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  if (width <= 0 || height <= 0) return 0;
+  return width * height / Math.min(a.width * a.height, b.width * b.height);
+}
+
+export class ExtractionResponseError extends Error {
+  constructor(readonly reason: "unreadable_response" | "incomplete_response") {
+    super("Chrome returned an incomplete transcription. Try a single page or a closer crop with fewer annotations.");
+  }
+}
+
+// A wrapped tail of a handwritten comment can be repeated in the passage field.
+function words(text: string) {
+  return text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)?.join(" ") ?? "";
+}
+
+/** What became of the model's passage text: kept, empty, or dropped as a repeat of a note's ending. */
+export type PassageText = "present" | "empty" | "repeats_handwriting";
+
 export function parseFields(text: string) {
-  const value = JSON.parse(text);
-  const fields = Object.entries(labels).map(([key, label]) => {
-    if (typeof value?.[key] !== "string") throw new Error("The model returned incomplete fields. Try a clearer crop.");
-    return { key, label, value: value[key] as string };
-  });
-  const regions = {
-    note: fields[0].value ? parseRegion(value.handwritten_note_box) : undefined,
-    passage: fields[1].value ? parseRegion(value.underlined_passage_box) : undefined,
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new ExtractionResponseError("unreadable_response");
+  }
+  if (typeof value?.underlined_passage !== "string" || typeof value.page_header !== "string" || typeof value.page_number !== "string") {
+    throw new ExtractionResponseError("incomplete_response");
+  }
+  const notes: { text: string; region?: Region }[] = [];
+  const extra = value.additional_handwritten_notes === undefined ? [] : value.additional_handwritten_notes;
+  if (typeof value.handwritten_note !== "string" || !Array.isArray(extra)) throw new ExtractionResponseError("incomplete_response");
+  const entries = [{ text: value.handwritten_note, box: value.handwritten_note_box }, ...extra];
+  for (const note of entries) {
+    if (typeof note?.text !== "string") throw new ExtractionResponseError("incomplete_response");
+    if (note.text.trim()) notes.push({ text: note.text.trim(), region: parseRegion(note.box) });
+  }
+  const candidate: string = value.underlined_passage.trim();
+  const quotedWords = words(candidate);
+  const repeatsHandwriting = quotedWords && notes.some(note => words(note.text).endsWith(` ${quotedWords}`));
+  const passage = repeatsHandwriting ? "" : candidate;
+  // Why the passage is or isn't usable, for diagnostics. Never log the text itself.
+  const passageText: PassageText = repeatsHandwriting ? "repeats_handwriting" : passage ? "present" : "empty";
+  return {
+    passageText,
+    needsReview: Boolean(quotedWords) && notes.some(note => words(note.text) === quotedWords),
+    notes, passage, header: value.page_header.trim() as string, pageNumber: value.page_number.trim() as string,
+    passageRegion: passage ? parseRegion(value.underlined_passage_box) : undefined,
   };
-  return { fields, regions };
+}
+
+export class PassageNotesError extends Error {
+  constructor(readonly reason: "unreadable_notes" | "incomplete_notes", message: string) {
+    super(message);
+  }
+}
+
+export function parsePassageNotes(text: string) {
+  const trimmed = text.trim();
+  const fenced = /^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i.exec(trimmed);
+  let data;
+  try {
+    data = JSON.parse(fenced?.[1] ?? trimmed);
+  } catch {
+    throw new PassageNotesError("unreadable_notes", "Cloud AI returned unreadable passage notes. Please retry.");
+  }
+  if (typeof data?.notes !== "string" || typeof data.title !== "string" || typeof data.author !== "string") {
+    throw new PassageNotesError("incomplete_notes", "Cloud AI returned incomplete passage notes. Please retry.");
+  }
+  return { text: data.notes as string, title: data.title.trim() as string, author: data.author.trim() as string };
 }

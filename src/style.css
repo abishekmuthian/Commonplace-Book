@@ -53,6 +53,8 @@ label input, label textarea { font-weight: 400; }
 .source { font-size: .9rem; }
 dt { color: var(--ink-soft); font-weight: 600; font-size: .9rem; text-transform: uppercase; letter-spacing: .04em; }
 dd { margin: .2rem 0 1rem; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: .8rem; border-left: 4px solid var(--highlight); }
+.page-notes { margin: 0; padding-inline-start: 1.7em; }
+.page-notes li + li { margin-top: .4rem; }
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; font-size: .9rem; line-height: 1.4; }
 .account small { flex-basis: 100%; }
 section[aria-label="Cloud AI"] label { display: block; margin-bottom: 1rem; }
@@ -105,3 +107,70 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
   .flight-dest .flight-head svg { width: 2rem; height: 1.6rem; }
 }
 @media (max-width: 380px) { .flight-dests { grid-template-columns: minmax(0, 1fr); } }
+
+.book-cover { width: 8rem; max-width: 100%; height: auto; border: 1px solid var(--pencil); }
+
+.book-edition { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; padding-block: .75rem; }
+.book-imprint { flex: 1 1 13rem; min-width: 0; overflow-wrap: anywhere; }
+.book-imprint strong { color: var(--ink); background: linear-gradient(transparent 80%, var(--highlight) 80%); }
+.book-imprint p { margin: .25rem 0; }
+
+.page-area { margin: .75rem 0; padding: 0; border: 0; }
+.page-area button { margin: .25rem .4rem .25rem 0; }
+
+.box-kinds { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
+.box-kinds legend, .review-editor legend { font-weight: 600; }
+.box-kinds label, .include-mark { display: inline-flex; align-items: center; gap: .45rem; margin-right: 1rem; }
+.box-kinds label { font-weight: 400; padding: .3rem 0; }
+.box-kinds input, .include-mark input { margin: 0; accent-color: var(--ink); }
+.review-layout, .review-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; }
+.review-figure { margin: 0; align-self: start; position: sticky; top: .75rem; }
+.review-photo { position: relative; width: fit-content; margin-inline: auto; max-width: 100%; }
+.review-photo img { display: block; max-width: 100%; max-height: 65vh; }
+.review-figure figcaption { font-size: .85rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+.review-list h3 { margin-top: 0; }
+.review-list ul { list-style: none; padding: 0; margin: .5rem 0 1rem; }
+.review-list li { margin-bottom: .6rem; }
+.annotation-item { width: 100%; text-align: left; font-size: .9rem; font-weight: 400; background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); overflow-wrap: anywhere; }
+.annotation-item[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--highlight); }
+.annotation-item span { display: block; white-space: pre-wrap; }
+.include-mark { font-size: .85rem; font-weight: 400; }
+.review-editor { margin: 1.25rem 0; border: 1px solid var(--pencil); min-width: 0; }
+.review-editor label, .review-fields label { display: block; min-width: 0; }
+.review-editor select, .review-editor textarea, .review-fields input { display: block; width: 100%; box-sizing: border-box; margin: .25rem 0 .7rem; }
+.review-editor select { font: inherit; padding: .4rem; background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); }
+.review-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.review-actions button, .review-list .retry { font-size: .85rem; }
+.review-list .retry { margin: .3rem 0; padding: .3rem .8rem; }
+@media (max-width: 640px) {
+  .review-layout, .review-fields { grid-template-columns: minmax(0,1fr); }
+  .review-figure { position: static; }
+  .review-photo img { max-height: 45vh; }
+}
+
+/* Manual selection: the photo is a drawing surface for mouse, touch and pen. Nothing animates. */
+.manual-photo { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.manual-photo img { pointer-events: none; }
+.manual-box, .manual-box:hover:not(:disabled) { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border-radius: 0;
+  background: transparent; color: var(--ink); border: 2px dashed var(--ink-rule); box-shadow: none; cursor: move; font: inherit; }
+/* Printed passages read as a highlighter swipe: yellow behind the print, never as text. */
+.manual-box.passage, .manual-box.passage:hover:not(:disabled) { border: 2px solid var(--ink); }
+.manual-box.passage::before { content: ""; position: absolute; inset: 0; background: var(--highlight); opacity: .6; mix-blend-mode: multiply; }
+.manual-box[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.manual-box.draft { pointer-events: none; }
+.manual-chip { position: absolute; top: 0; left: 0; padding: 0 .3rem; font: 600 .7rem/1.4 var(--font-body);
+  background: var(--paper); color: var(--ink); border: 1px solid var(--ink); pointer-events: none; }
+.manual-handle { position: absolute; width: 12px; height: 12px; box-sizing: border-box; background: var(--paper); border: 2px solid var(--ink); }
+.manual-handle.nw { left: 0; top: 0; transform: translate(-50%, -50%); cursor: nwse-resize; }
+.manual-handle.ne { right: 0; top: 0; transform: translate(50%, -50%); cursor: nesw-resize; }
+.manual-handle.sw { left: 0; bottom: 0; transform: translate(-50%, 50%); cursor: nesw-resize; }
+.manual-handle.se { right: 0; bottom: 0; transform: translate(50%, 50%); cursor: nwse-resize; }
+/* Fingers need a larger target than the visible handle. */
+.manual-handle::after { content: ""; position: absolute; inset: -6px; }
+@media (pointer: coarse) {
+  .manual-handle { width: 16px; height: 16px; }
+  .manual-handle::after { inset: -14px; }
+}
+.manual-box:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 6px var(--highlight); }
+/* The list and editor grow as boxes are drawn. Scroll anchoring would then move the page under the pen. */
+html:has(.manual-selection) { overflow-anchor: none; }
