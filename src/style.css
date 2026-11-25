@@ -53,6 +53,7 @@ label input, label textarea { font-weight: 400; }
 .source { font-size: .9rem; }
 dt { color: var(--ink-soft); font-weight: 600; font-size: .9rem; text-transform: uppercase; letter-spacing: .04em; }
 dd { margin: .2rem 0 1rem; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: .8rem; border-left: 4px solid var(--highlight); }
+.linked-note-label { margin: .5rem 0 .15rem; font-size: .9rem; color: var(--ink-soft); }
 .page-notes { margin: 0; padding-inline-start: 1.7em; }
 .page-notes li + li { margin-top: .4rem; }
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; font-size: .9rem; line-height: 1.4; }

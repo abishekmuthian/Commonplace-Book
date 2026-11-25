@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { extractEntry, initDeviceModel, preparePhoto, type PageArea } from "./ai/hybrid";
 import { ExtractionResponseError } from "./ai/prompts";
@@ -66,9 +66,11 @@ function App() {
           }
           previous.current.crops = entry.notes.flatMap(note => note.crop ? [note.crop] : []);
           record(scan, stage, "succeeded", undefined, {
-            noteBoxes: entry.notes.map(note => note.box), passageBox: entry.passageBox, passageText: entry.passageText,
+            noteBoxes: entry.notes.map(note => note.box), passageBox: entry.passageBoxes[0], passageText: entry.passageTexts[0],
+            passageBoxes: entry.passageBoxes, passageTexts: entry.passageTexts,
+            linkedNoteCount: entry.links.size, textLink: entry.textLink,
           });
-          if (!entry.passage || entry.needsReview) record(scan, "cloud", "skipped");
+          if (!entry.passage) record(scan, "cloud", "skipped");
           // Edge tabs are found locally from the same downscaled photo, for manual selection to pre-draw.
           setResult({ ...entry, scan, tabs: findEdgeTabs(photo.canvas) });
         } finally {
@@ -96,10 +98,11 @@ function App() {
       setBusy(false);
     }
   }
+  const unlinked = result?.notes.filter(note => !result.links.has(note.id)) ?? [];
   return <main>
     <header><a href="/" aria-label="Commonplace Book home"><img src="/logo-with-name.svg" alt="Commonplace Book" width="250" height="104"/></a></header>
     <h1>Read a <span>marked</span> page</h1>
-    <p>Choose a page photo with its margins. Automatic selection finds the handwritten note and the marked printed passage. If it gets them wrong, draw your own boxes around them.</p>
+    <p>Choose a page photo with its margins. Automatic selection links handwritten notes to marked passages using arrows and their positions on the page. If it gets them wrong, draw your own boxes around them.</p>
     <section aria-label="Page capture">
       {ready ? <label>Page photo <input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={event => {
         const file = event.target.files?.[0];
@@ -120,20 +123,28 @@ function App() {
       result={result} />}
     {manual && result && preview && lastPage.current && <ManualSelection key={result.scan} scan={result.scan}
       file={lastPage.current.file} area={lastPage.current.area} photoUrl={preview.url}
+      arrows={result.arrows} width={preview.width} height={preview.height}
       boxes={boxesFromAuto(result, result.tabs)} header={result.header} pageNumber={result.pageNumber} />}
     {result && !manual && <section><h2>Transcription</h2><p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p>
       <dl>
-        <dt>Handwritten notes</dt>
-        <dd>{result.notes.length
-          ? <ol className="page-notes">{result.notes.map((note, index) => <li key={index}>{note.text}</li>)}</ol>
-          : "No handwritten notes found."}</dd>
-        <dt>Marked passage</dt><dd>{result.passage || "—"}</dd>
+        {result.passages.map((p, i) => {
+          const notes = result.notes.filter(note => result.links.get(note.id) === p.id);
+          return <Fragment key={p.id}><dt>Marked passage {i + 1}{p.needsReview && " · held for review"}</dt>
+            <dd><span>{p.text}</span>{notes.length > 0 && <>
+              <p className="linked-note-label">{notes.length === 1 ? "Handwritten note" : "Handwritten notes"}</p>
+              <ul aria-label="Linked handwritten notes" className="page-notes">
+              {notes.map(note => <li key={note.id}>{note.text}</li>)}
+              </ul></>}</dd></Fragment>;
+        })}
+        {unlinked.length > 0 && <><dt>Unlinked notes</dt><dd><ul className="page-notes">
+          {unlinked.map(note => <li key={note.id}>{note.text}</li>)}
+        </ul></dd></>}
         <dt>Running header</dt><dd>{result.header || "—"}</dd>
         <dt>Page number</dt><dd>{result.pageNumber || "—"}</dd>
       </dl>
-      {result.needsReview ? <p role="status">Chrome read the same words as handwriting and marked print. Draw your own boxes to choose what to send.</p>
-        : result.passage ? <CloudEnrichment scan={result.scan} passage={result.passage} header={result.header} onCloud={setCloud} />
-        : <p>No printed passage found. Cloud AI skipped. Draw your own boxes to choose one.</p>}
+      {result.needsReview && <p role="status">Chrome held the marked text that matches handwriting. Draw your own boxes to review it.</p>}
+      {result.passage ? <CloudEnrichment scan={result.scan} passage={result.passage} header={result.header} onCloud={setCloud} />
+        : !result.needsReview && <p>No printed passage found. Cloud AI skipped. Draw your own boxes to choose one.</p>}
       <button onClick={() => setManual(true)}>Draw my own boxes</button>
     </section>}
     <section aria-label="Settings"><details><summary>Settings</summary>

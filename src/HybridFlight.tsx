@@ -12,7 +12,7 @@ import type { Region } from "./ai/prompts";
 export type FlightResult = {
   needsReview?: boolean;
   notes: { text: string; region?: Region; crop?: ImageBitmap }[];
-  passageRegion?: Region;
+  passages: { id: string; region?: Region; needsReview: boolean }[];
   passage: string;
   header: string;
 };
@@ -97,7 +97,6 @@ function useScan(scan: RefObject<HTMLDivElement | null>, photo: RefObject<HTMLDi
   }, [active]);
 }
 
-const truncate = (text: string, max = 160) => text.length > max ? text.slice(0, max).replace(/\s+\S*$/, "") + "…" : text;
 
 export function HybridFlight({ previewUrl, width, height, result, cloud }: Props) {
   const photo = useRef<HTMLDivElement>(null);
@@ -111,7 +110,8 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
     return () => removeEventListener("resize", finish);
   }, []);
 
-  const passage = result?.passageRegion;
+  const eligible = result?.passages.filter(p => !p.needsReview);
+  const origin = eligible?.length === 1 ? eligible[0].region : undefined;
   const at = (region?: Region) => () => regionRect(photo.current, region);
   const motion = !reducedMotion();
   const lift = 300, mark = 1300, ready = 1900;
@@ -123,7 +123,7 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
       {result?.notes.map(({ region: note, crop }, index) => note && crop && <Fade key={index} className="flight-hole">
         <div style={{ left: pct(note.x), top: pct(note.y), width: pct(note.width), height: pct(note.height) }} />
       </Fade>)}
-      {passage && <Mark region={passage} delay={mark} />}
+      {result?.passages.map(p => p.region && <Mark key={p.id} region={p.region} delay={mark} />)}
     </div>
 
     <div className="flight-dests">
@@ -146,17 +146,17 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
         <div className="flight-head"><CloudIcon /><div><strong>Cloud AI</strong><small>Gemini, printed text only</small></div></div>
         <div className="flight-tray">
           {result && result.passage && cloud === "idle" && <Fade delay={motion ? ready : 0} className="flight-chip waiting">
-            <span>{result.needsReview ? "Review marked text before sending." : "Printed passage ready."}</span>
+            <span>Printed passage ready.</span>
           </Fade>}
           {result && result.passage && cloud !== "idle" && <>
-            <Flier from={at(passage)} tilt={4} duration={900} className="flight-slip">
+            <Flier from={at(origin)} tilt={4} duration={900} className="flight-slip">
               <b>Printed passage · {cloud === "sent" ? "sent as text" : "sending as text"}</b><span className="flight-text">{result.passage}</span>
             </Flier>
-            {result.header && <Flier from={at(passage)} delay={250} tilt={0} duration={700} className="flight-chip">
-              <span>Header · {truncate(result.header, 60)}</span>
+            {result.header && <Flier from={at(origin)} delay={250} tilt={0} duration={700} className="flight-chip">
+              <span>Header · {result.header}</span>
             </Flier>}
           </>}
-          {result && !result.passage && <Fade delay={motion ? ready : 0} className="flight-chip waiting"><span>No marked passage found. Nothing to send.</span></Fade>}
+          {result && !result.passage && <Fade delay={motion ? ready : 0} className="flight-chip waiting"><span>{result.needsReview ? "Review marked text before sending." : "No marked passage found. Nothing to send."}</span></Fade>}
         </div>
       </div>
     </div>

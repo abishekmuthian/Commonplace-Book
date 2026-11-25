@@ -1,5 +1,7 @@
-const singlePrompt = `This is a photo of a book page which may have a handwritten note. Extract the handwritten note exactly as written, only the printed text that is underlined or highlighted, the printed running header, and the page number. A pen line of any colour drawn just below printed words underlines them, even when it sits between two printed lines or a margin bracket or arrow leads to it. Include every printed line that has such a pen line under it. A bracket or arrow alone marks nothing. Underlining, highlighting or pointing at printed words does not make them handwriting. Typeset book text is never handwriting. Leave handwritten_note empty if there is no handwriting. Leave underlined_passage empty when there are no marked words. Use empty strings for missing fields. Do not guess cut-off text. Also give the bounding box of the whole handwritten note, and of the underlined or highlighted printed text, each as [ymin, xmin, ymax, xmax] with integers from 0 to 1000 relative to the image. Use an empty list for a box you cannot find.
-If there are more handwritten notes, put only those other handwritten comments and their boxes in additional_handwritten_notes, in reading order. Keep wrapped lines of the same comment together. Omit additional_handwritten_notes on pages with one or zero notes.`;
+const singlePrompt = `This is a photo of a book page which may have a handwritten note. Extract the handwritten note exactly as written, the first separately marked printed passage that is underlined or highlighted, the printed running header, and the page number. A pen line of any colour drawn just below printed words underlines them, even when it sits between two printed lines or a margin bracket or arrow leads to it. Keep consecutive marked lines of the same quotation together. A bracket or arrow alone marks nothing. Underlining, highlighting or pointing at printed words does not make them handwriting. Typeset book text is never handwriting. Leave handwritten_note empty if there is no handwriting. Leave underlined_passage empty when there are no marked words. Use empty strings for missing fields. Do not guess cut-off text. Also give the bounding box of the whole handwritten note, and of the underlined or highlighted printed text, each as [ymin, xmin, ymax, xmax] with integers from 0 to 1000 relative to the image. Use an empty list for a box you cannot find.
+If there are more handwritten notes, put only those other handwritten comments and their boxes in additional_handwritten_notes, in reading order. Keep wrapped lines of the same comment together. Omit additional_handwritten_notes on pages with one or zero notes.
+Read down the whole page. Put the first quotation with underlining or highlighter ink in underlined_passage. Put EVERY later, separately underlined or highlighted quotation in additional_passages with its exact printed text and tight box, in reading order. If there is only one quotation or none, return an empty additional_passages array. Only include a quotation if you can see ink directly under or behind its printed words. Stop at its last marked word, even if the next line continues the paragraph. Skip unmarked print, margin notes and sticky notes.
+Trace any hand-drawn connector from a margin note to the marked print, including a long bracket ending in an arrow. In arrows give tail [y,x] at the note end and head [y,x] at the pointed tip (0–1000 page coordinates). Report this even when the quotation is unreadable. An underline itself is not a connector. Omit absent notes and arrows arrays.`;
 const box = { type: "array", items: { type: "integer" }, maxItems: 4 };
 const properties = {
   handwritten_note: { type: "string" },
@@ -9,7 +11,7 @@ const properties = {
   handwritten_note_box: box,
   underlined_passage_box: box,
 };
-const noteList = {
+const textBoxList = {
   type: "array",
   items: {
     type: "object",
@@ -17,9 +19,21 @@ const noteList = {
     required: ["text", "box"], additionalProperties: false,
   },
 };
+const point = { type: "array", items: { type: "integer" }, minItems: 2, maxItems: 2 };
+const arrowList = { type: "array", items: { type: "object", properties: { tail: point, head: point },
+  required: ["tail", "head"], additionalProperties: false } };
+export type ArrowPoint = { x: number; y: number };
+export type PageArrow = { tail: ArrowPoint; head: ArrowPoint };
+
+function readPoint(value: unknown): ArrowPoint | undefined {
+  if (Array.isArray(value) && value.length === 2 && value.every(n => Number.isInteger(n) && n >= 0 && n <= 1000)) {
+    return { x: value[1] / 1000, y: value[0] / 1000 };
+  }
+}
+
 export const quickFormat = {
   prompt: singlePrompt,
-  schema: { type: "object", properties: { ...properties, additional_handwritten_notes: noteList }, required: Object.keys(properties), additionalProperties: false },
+  schema: { type: "object", properties: { ...properties, additional_passages: textBoxList, additional_handwritten_notes: textBoxList, arrows: arrowList }, required: [...Object.keys(properties), "additional_passages"], additionalProperties: false },
 };
 
 /** A region of the photo as fractions (0 to 1) of its width and height. */
@@ -80,18 +94,26 @@ export function parseFields(text: string) {
     if (typeof note?.text !== "string") throw new ExtractionResponseError("incomplete_response");
     if (note.text.trim()) notes.push({ text: note.text.trim(), region: parseRegion(note.box) });
   }
-  const candidate: string = value.underlined_passage.trim();
-  const quotedWords = words(candidate);
-  const repeatsHandwriting = quotedWords && notes.some(note => words(note.text).endsWith(` ${quotedWords}`));
-  const passage = repeatsHandwriting ? "" : candidate;
-  // Why the passage is or isn't usable, for diagnostics. Never log the text itself.
-  const passageText: PassageText = repeatsHandwriting ? "repeats_handwriting" : passage ? "present" : "empty";
-  return {
-    passageText,
-    needsReview: Boolean(quotedWords) && notes.some(note => words(note.text) === quotedWords),
-    notes, passage, header: value.page_header.trim() as string, pageNumber: value.page_number.trim() as string,
-    passageRegion: passage ? parseRegion(value.underlined_passage_box) : undefined,
-  };
+  const extraPassages = value.additional_passages === undefined ? [] : value.additional_passages;
+  if (!Array.isArray(extraPassages)) throw new ExtractionResponseError("incomplete_response");
+  const noteWords = notes.map(note => words(note.text));
+  const passages = [{ text: value.underlined_passage, box: value.underlined_passage_box }, ...extraPassages].map(item => {
+    if (typeof item?.text !== "string") throw new ExtractionResponseError("incomplete_response");
+    const text: string = item.text.trim();
+    const quoted = words(text);
+    const repeatsEnding = !!quoted && noteWords.some(note => note.endsWith(` ${quoted}`));
+    const passageText: PassageText = repeatsEnding ? "repeats_handwriting" : text ? "present" : "empty";
+    return { text: repeatsEnding ? "" : text, region: text && !repeatsEnding ? parseRegion(item.box) : undefined,
+      needsReview: !!quoted && noteWords.includes(quoted), passageText };
+  });
+  const arrows: PageArrow[] = [];
+  if (Array.isArray(value.arrows)) {
+    for (const item of value.arrows) {
+      const tail = readPoint(item?.tail), head = readPoint(item?.head);
+      if (tail && head && (tail.x !== head.x || tail.y !== head.y)) arrows.push({ tail, head });
+    }
+  }
+  return { notes, passages, arrows, header: value.page_header.trim() as string, pageNumber: value.page_number.trim() as string };
 }
 
 export class PassageNotesError extends Error {

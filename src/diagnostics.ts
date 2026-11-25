@@ -16,7 +16,11 @@ type Metadata = {
   sourceCount?: number;
   boxCounts?: Partial<Record<BoxKind, number>>;
   boxKind?: BoxKind;
+  linkedNoteCount?: number;
+  textLink?: boolean;
   noteBoxes?: BoxOutcome[];
+  passageBoxes?: BoxOutcome[];
+  passageTexts?: PassageText[];
   passageBox?: BoxOutcome;
   passageText?: PassageText;
   isbnClue?: IdentifierClue;

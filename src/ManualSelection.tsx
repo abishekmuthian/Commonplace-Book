@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { boxKinds, countBoxes, kindLabels, type BoxKind, type PageBox } from "./ai/annotations";
+import { boxKinds, countBoxes, matchPassages, kindLabels, type BoxKind, type PageBox } from "./ai/annotations";
 import { decodePage, readBox, type PageArea } from "./ai/hybrid";
-import { ExtractionResponseError, type Region } from "./ai/prompts";
+import { ExtractionResponseError, type Region, type PageArrow } from "./ai/prompts";
 import { CloudEnrichment } from "./CloudEnrichment";
 import { record } from "./diagnostics";
 
@@ -13,6 +13,7 @@ import { record } from "./diagnostics";
 
 type Props = {
   scan: string; file: File; area?: PageArea; photoUrl: string;
+  arrows: PageArrow[]; width: number; height: number;
   boxes: PageBox[]; header: string; pageNumber: string;
 };
 type Corner = "nw" | "ne" | "sw" | "se";
@@ -73,6 +74,12 @@ export function ManualSelection(props: Props) {
   const number = (id: string) => ordered.findIndex(b => b.id === id) + 1;
   const selected = boxes.find(b => b.id === selectedId);
   const reading = boxes.filter(b => b.status === "reading").length;
+  const passages = ordered.filter(b => b.kind === "passage");
+  const links = matchPassages(ordered.filter(b => b.kind === "note"), passages, props.arrows, props.width, props.height);
+  function linkLabel(note: PageBox) {
+    const target = note.linkedPassage === undefined ? links.get(note.id) : note.linkedPassage;
+    return target ? `Passage ${number(target)}` : "Unlinked";
+  }
   const chosen = ordered.filter(b => b.kind === "passage" && included.has(b.id));
   const passage = chosen.map(b => b.text.trim()).filter(Boolean).join("\n\n");
   const waiting = chosen.some(b => b.status === "reading");
@@ -133,12 +140,15 @@ export function ManualSelection(props: Props) {
     reads.current.get(id)?.abort();
     clearTimeout(timers.current.get(id));
     include(id, false);
-    setBoxes(list => list.filter(b => b.id !== id));
+    setBoxes(list => list.filter(b => b.id !== id).map(b => b.linkedPassage === id ? { ...b, linkedPassage: null } : b));
     setSelectedId(undefined);
     setConfirmed(undefined);
   }
   function changeKind(box: PageBox, kind: BoxKind) {
-    patch(box.id, { kind });
+    setBoxes(list => list.map(b => {
+      if (b.id === box.id) return { ...b, kind, linkedPassage: undefined };
+      return b.linkedPassage === box.id ? { ...b, linkedPassage: null } : b;
+    }));
     include(box.id, kind === "passage");
     void read(box.id, box.region, kind);
   }
@@ -272,6 +282,7 @@ export function ManualSelection(props: Props) {
               <button className="annotation-item" aria-pressed={b.id === selectedId} onClick={() => setSelectedId(b.id)}>
                 <strong>{number(b.id)} · {kindLabels[b.kind]}</strong>
                 {(b.text || status(b)) && <span>{status(b) || b.text}</span>}
+                {b.kind === "note" && <span>{linkLabel(b)}</span>}
               </button>
               {b.status === "failed" && <button className="retry" onClick={() => void read(b.id, b.region, b.kind)}>Retry reading</button>}
               {b.kind === "passage" && <label className="include-mark"><input type="checkbox"
@@ -297,6 +308,18 @@ export function ManualSelection(props: Props) {
       <label>{selected.kind === "passage" ? "Printed text" : selected.kind === "note" ? "Note text" : "Visible label"}
         <textarea rows={3} value={selected.text} disabled={selected.status === "reading"}
           onChange={e => { patch(selected.id, { text: e.target.value }); setConfirmed(undefined); }} /></label>
+      {selected.kind === "note" && <><label htmlFor="passage-link">Linked passage</label>
+        <select id="passage-link" value={selected.linkedPassage === null ? "unlinked" : selected.linkedPassage ?? "auto"}
+          onChange={e => {
+            const value = e.target.value;
+            patch(selected.id, { linkedPassage: value === "auto" ? undefined : value === "unlinked" ? null : value });
+            setConfirmed(undefined);
+          }}>
+          <option value="auto">Automatic · {links.has(selected.id) ? `Passage ${number(links.get(selected.id)!)}` : "Unlinked"}</option>
+          <option value="unlinked">Unlinked</option>
+          {passages.map(p => <option key={p.id} value={p.id}>Passage {number(p.id)} · {p.text.slice(0, 64) || "Box on photo"}</option>)}
+        </select>
+      </>}
       <div className="review-actions">
         <button onClick={() => void read(selected.id, selected.region, selected.kind)} disabled={selected.status === "reading"}>Read again</button>
         <button onClick={() => remove(selected.id)}>Remove box</button>

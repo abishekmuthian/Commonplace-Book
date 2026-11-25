@@ -1,8 +1,9 @@
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema } from "firebase/ai";
 import { configureFirebase } from "../firebase";
 import { ExtractionResponseError, overlapRatio, parsePassageNotes, parseFields, quickFormat, type Region } from "./prompts";
-import { boxPrompts, boxReadFormat, type BoxKind } from "./annotations";
-import { hasTextEvidence } from "./region-evidence";
+import { sharesSubject, matchPassages, boxPrompts, boxReadFormat, type BoxKind } from "./annotations";
+import { findMarginArrows } from "./margin-arrows";
+import { hasTextEvidence, highlightBands } from "./region-evidence";
 import { searchGoogleBooks } from "./book-covers";
 
 // The SDK passes these options to Chrome when it starts each local session and prompt.
@@ -126,34 +127,49 @@ export type BoxOutcome = "accepted" | "missing" | "overlap" | "no_evidence";
 export async function extractEntry(photo: Photo, signal: AbortSignal) {
   if (!model) throw new Error("Prepare the local model first.");
   const data = photo.canvas.toDataURL("image/png").split(",")[1];
+  const { width, height } = photo.canvas;
+  const pixels = photo.canvas.getContext("2d")?.getImageData(0, 0, width, height);
+  const bands = pixels ? highlightBands(pixels) : [];
+  const prompt = bands.length > 1 && bands.length <= 20
+    ? quickFormat.prompt + `\nInspect these ${bands.length} coloured bands (page coordinates): ${JSON.stringify(bands)}. For each band that contains highlighted print, copy just its printed words. Use underlined_passage for the first quotation and additional_passages for the rest.`
+    : quickFormat.prompt;
   const response = await serial(async () => {
     signal.throwIfAborted();
     promptOptions.responseConstraint = quickFormat.schema;
     createOptions.signal = promptOptions.signal = signal;
-    return (await model!.generateContent([quickFormat.prompt, { type: "inlineData", inlineData: { data, mimeType: "image/png" } }])).response;
+    return (await model!.generateContent([prompt, { type: "inlineData", inlineData: { data, mimeType: "image/png" } }])).response;
   });
   signal.throwIfAborted();
   const page = parseFields(response.text());
-  const { passageRegion } = page;
-  const hasBoxes = passageRegion || page.notes.some(note => note.region);
-  const pixels = hasBoxes ? photo.canvas.getContext("2d")?.getImageData(0, 0, photo.canvas.width, photo.canvas.height) : undefined;
-  function checkBox(region?: Region): BoxOutcome {
-    if (!region) return "missing";
-    return pixels && hasTextEvidence(pixels, region) ? "accepted" : "no_evidence";
+  const arrows = pixels ? [...page.arrows, ...findMarginArrows(pixels)] : page.arrows;
+  function checked(region: Region | undefined, others: { region?: Region }[]) {
+    let box: BoxOutcome = "missing";
+    if (region) {
+      if (others.some(other => other.region && overlapRatio(region, other.region) > .5)) box = "overlap";
+      else box = pixels && hasTextEvidence(pixels, region) ? "accepted" : "no_evidence";
+    }
+    return { id: crypto.randomUUID(), box, region: box === "accepted" ? region : undefined };
   }
-
-  // Compare every note against the original passage box before discarding an ambiguous region.
   const notes = await Promise.all(page.notes.map(async note => {
-    const overlapsPassage = note.region && passageRegion && overlapRatio(note.region, passageRegion) > .5;
-    const box: BoxOutcome = overlapsPassage ? "overlap" : checkBox(note.region);
-    const region = box === "accepted" ? note.region : undefined;
-    const crop = region ? await cropRegion(photo.bitmap, region).catch(() => undefined) : undefined;
-    return { text: note.text, box, region, crop };
+    const location = checked(note.region, page.passages);
+    const crop = location.region ? await cropRegion(photo.bitmap, location.region).catch(() => undefined) : undefined;
+    return { ...note, ...location, crop };
   }));
-  const passageBox = notes.some(note => note.box === "overlap") ? "overlap" : checkBox(passageRegion);
+  const checkedPassages = page.passages.map(item => ({ ...item, ...checked(item.region, page.notes) }));
+  const present = checkedPassages.filter(item => item.text);
+  // Unlocated passages retain their model reading-order slots.
+  const located = present.filter(p => p.region).sort((a, b) => a.region!.y - b.region!.y || a.region!.x - b.region!.x);
+  let next = 0;
+  const passages = present.map(p => p.region ? located[next++] : p);
+  const links = matchPassages(notes, passages, arrows, width, height);
+  const [note] = notes, [quotation] = passages;
+  const textLink = notes.length === 1 && passages.length === 1 && !quotation.needsReview &&
+    (!note.region || !quotation.region) && sharesSubject(note.text, quotation.text);
+  if (textLink) links.set(note.id, quotation.id);
   return {
-    ...page, notes, passageBox,
-    passageRegion: passageBox === "accepted" ? passageRegion : undefined,
+    ...page, notes, passages, arrows, links, textLink, needsReview: passages.some(p => p.needsReview),
+    passage: passages.filter(p => !p.needsReview).map(p => p.text).join("\n\n"),
+    passageBoxes: checkedPassages.map(p => p.box), passageTexts: checkedPassages.map(p => p.passageText),
     source: response.inferenceSource,
   };
 }

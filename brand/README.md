@@ -41,7 +41,7 @@ The dashed outline is ink at 60% opacity. Never use the yellow as a text colour,
 The app has one animation, in `src/HybridFlight.tsx`. It retells the logo's idea with the reader's own page: the handwritten note lifts out of the photo and stays on this device, and the printed passage travels to Cloud AI as text.
 
 - **Truthful order.** The photo goes to the device first and a highlighter band sweeps it while the model reads. When the result arrives, the real handwriting is cut from the photo, leaves a dashed outline behind (like the logo) and settles in "On this device". The passage is marked with a highlighter swipe. It flies to "Cloud AI" when automatic passage enrichment starts, and returns if sending fails.
-- **Real crops, with a fallback.** The on-device model returns one box per handwritten note and one for the underlined passage. Each note with a usable crop lifts into the device tray. A note with a missing or implausible box appears there as transcribed text.
+- **Real crops, with a fallback.** The on-device model returns one box per handwritten note and one for each separately marked quotation. Each note with a usable crop lifts into the device tray. A note with a missing or implausible box appears there as transcribed text.
 - **Feel.** Lifts tilt a few degrees and follow a short arc, like a note being picked up. Ease `cubic-bezier(.2,.7,.2,1)`, 0.7 to 1 s per move, about 2.5 s in total after the result arrives.
 - **Performance.** Animate only `transform` and `opacity` with the Web Animations API. Measure each move once (FLIP): render the item in its final place, then animate it from where it came from. Crop once from the decoded bitmap. Set `will-change` only while moving. A resize mid-move jumps to the end state.
 - **Reduced motion.** With `prefers-reduced-motion: reduce`, nothing moves or sweeps. Items fade in where they end up.
@@ -55,6 +55,7 @@ When the reader draws their own boxes, the photo becomes a drawing surface besid
 - Printed passage boxes have a solid ink outline and highlighter yellow behind the print (multiply blend), like a highlighter swipe. The yellow is never text.
 - The selected box gets a solid ink outline and square white corner handles with ink borders. Focus uses the standard ink-and-highlighter ring.
 - Each box carries a small number chip in ink on white, using the body font. The same number appears in the list.
+- Show a note’s linked passage using the existing box number and body font. Use the standard labelled select for corrections.
 - Nothing animates. Boxes follow the pointer directly.
 
 ## Typography
