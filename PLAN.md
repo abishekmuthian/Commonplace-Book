@@ -13,7 +13,7 @@ A web app for desktop Chrome that turns photos of book pages with handwritten no
 
 **Core idea (the hybrid story):** two models cooperate on one entry.
 
-1. **On-device** (Chrome's built-in model via Firebase AI Logic): reads the photo and extracts the fields. The photo and the handwritten note never leave the computer.
+1. **On-device** (Chrome's built-in model via Firebase AI Logic): reads the photo and extracts the fields. For phone capture, the photo arrives over a direct encrypted connection and the desktop reads the handwriting locally.
 2. **Cloud** (Gemini via Firebase AI Logic): receives only the printed passage text and header, which is published material, and returns book/author guess, themes, tags and a one-line summary. Offline, this step falls back to on-device.
 3. A per-entry **"keep fully private"** switch skips the cloud entirely.
 4. A **transparency panel** on each entry shows what stayed local, what text was sent, and which model handled each step.
@@ -115,31 +115,31 @@ From https://firebase.google.com/docs/ai-logic/hybrid/web/get-started
 
 ### Flow
 1. **Capture**
-   - Baseline: drag-and-drop or file picker import of phone photos, in batches.
-   - Stretch (days 6–8, only if the core is finished): QR pairing. Desktop shows a QR code; the phone opens a capture page using `<input type="file" accept="image/*" capture="environment">`; photos travel over a WebRTC data channel; Firestore carries only the signalling; same-network only.
+   - Implemented: import one JPEG or PNG with **Choose file**. **Use phone camera** pairs a phone by QR to send successive photos directly to the same scan flow. Wide images prompt for the left page, right page or whole photo.
+   - Planned import enhancements: drag-and-drop and batch import.
 2. **Crop:** crop UI; the app resizes to 768 px on the long side itself, so the user sees what the model sees.
 3. **Extract (on-device):** `ONLY_ON_DEVICE`, image + prompt + schema → `handwritten_note`, `underlined_passage`, `page_header`, `page_number`. User can correct fields before saving.
 4. **Enrich (cloud):** `PREFER_IN_CLOUD`, text only (passage + header) → book/author guess, themes, tags, one-line summary. Skipped or forced to `ONLY_ON_DEVICE` when "keep fully private" is on.
 5. **Save** to the local library.
 
 ### Screens
+- Implemented: browsers other than desktop Chrome get a notice to open the website in Chrome on a computer. `/capture` stays available to phones.
 - Onboarding: model availability check, flag instructions, download progress.
-- Import and crop.
+- Page capture with a file picker, phone pairing and page-area selection. The phone’s `/capture` page supports a live camera preview and file selection.
 - Entry review: extracted fields, edit, privacy switch, transparency panel.
 - Library: grouped by book and tag, full-text search.
 - Entry detail.
-- Pairing (stretch).
 
 ### Privacy rules (must hold everywhere)
-- The page image and the handwritten note are only ever sent with `ONLY_ON_DEVICE`.
+- Desktop Chrome processes photos and handwriting with `ONLY_ON_DEVICE`. Paired phones deliver photos directly over WebRTC.
 - If the on-device model is unavailable, stop and explain. Never auto-send the image to the cloud.
-- Cloud requests contain passage and header text only.
+- Passage enrichment sends the eligible printed passage and header as text. Firebase pairing exchanges connection details.
 - Notes and images are stored only in the browser (IndexedDB), never in Firestore.
 
 ## 6. Stack and structure
 
 - Vite + React + TypeScript.
-- Firebase JS SDK ≥ 12.5.0: `firebase/ai`, `firebase/app-check`, `firebase/auth` (Google sign-in), `firebase/firestore` (pairing signalling only), Firebase Hosting.
+- Firebase AI Logic and App Check support extraction and enrichment. Phone pairing uses Anonymous Auth and Realtime Database for signalling. Firebase Hosting is one option for serving the HTTPS capture page.
 - Local data: IndexedDB via Dexie; MiniSearch for search.
 - App Check: reCAPTCHA provider on the hosted domain; debug provider on localhost, with the token in an untracked `.env.local`.
 
@@ -150,7 +150,7 @@ src/
   ai/prompts.ts        prompts and schemas
   db/                  Dexie schema, entry repository, search index
   features/onboarding/
-  features/capture/    import, crop, (pairing)
+  features/capture/    import and crop
   features/entry/      review, detail, transparency panel
   features/library/
 ```
@@ -169,14 +169,14 @@ src/
 |---|---|
 | 1 | Firebase project, AI Logic setup, App Check. Repeat the structured extraction through the Firebase SDK on localhost, then on a Firebase Hosting deploy. Test messy and margin-note pages. **Stop and rethink if the SDK path or the hosted origin fails.** |
 | 2–5 | Import, crop, extraction, enrichment, transparency panel, local storage. |
-| 6–8 | Library, search, onboarding, error states. QR pairing only if on track. |
+| 6–8 | Library, search, onboarding, error states. |
 | 9–11 | Design polish, offline behaviour, hosted deploy hardening. |
 | 12–13 | README, Apache 2.0 licence, Devpost description, demo video. |
 | 14 | Buffer and submit. |
 
 ## 8. Verification
 
-- DevTools Network tab during a scan: no request carries the image or the note text; the enrichment request contains only passage and header text.
+- The phone pairing test exercises camera capture with a simulated device. For a physical phone test, follow the [ngrok walkthrough](README.md#test-with-a-phone-through-ngrok). Check that the phone releases the camera after capture and cancellation, the handwriting is legible in the resulting scan, Firebase receives the pairing details, the photo travels over WebRTC, and the enrichment request carries only the printed passage and header.
 - Offline: scan and enrichment both complete, with on-device shown as the source.
 - "Keep fully private" entry: zero AI network requests.
 - Clean Chrome profile on the hosted URL: onboarding leads to a working scan.

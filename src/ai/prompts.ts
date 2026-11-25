@@ -22,6 +22,9 @@ const textBoxList = {
 const point = { type: "array", items: { type: "integer" }, minItems: 2, maxItems: 2 };
 const arrowList = { type: "array", items: { type: "object", properties: { tail: point, head: point },
   required: ["tail", "head"], additionalProperties: false } };
+export const recoveryFormat = {
+  type: "object", properties: { passages: textBoxList }, required: ["passages"], additionalProperties: false,
+};
 export type ArrowPoint = { x: number; y: number };
 export type PageArrow = { tail: ArrowPoint; head: ArrowPoint };
 
@@ -68,12 +71,18 @@ export class ExtractionResponseError extends Error {
   }
 }
 
-// A wrapped tail of a handwritten comment can be repeated in the passage field.
-function words(text: string) {
+export function words(text: string) {
   return text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)?.join(" ") ?? "";
 }
 
-/** What became of the model's passage text: kept, empty, or dropped as a repeat of a note's ending. */
+// A wrapped tail of a handwritten comment can be repeated in the passage field.
+export function noteMatch(quoted: string, noteWords: string[]) {
+  if (!quoted) return;
+  if (noteWords.some(note => note.endsWith(` ${quoted}`))) return "ending";
+  if (noteWords.includes(quoted)) return "exact";
+}
+
+/** What became of the model's passage text: present, empty, or held as a repeat of a note's ending. */
 export type PassageText = "present" | "empty" | "repeats_handwriting";
 
 export function parseFields(text: string) {
@@ -100,11 +109,11 @@ export function parseFields(text: string) {
   const passages = [{ text: value.underlined_passage, box: value.underlined_passage_box }, ...extraPassages].map(item => {
     if (typeof item?.text !== "string") throw new ExtractionResponseError("incomplete_response");
     const text: string = item.text.trim();
-    const quoted = words(text);
-    const repeatsEnding = !!quoted && noteWords.some(note => note.endsWith(` ${quoted}`));
+    const match = noteMatch(words(text), noteWords);
+    const repeatsEnding = match === "ending";
     const passageText: PassageText = repeatsEnding ? "repeats_handwriting" : text ? "present" : "empty";
-    return { text: repeatsEnding ? "" : text, region: text && !repeatsEnding ? parseRegion(item.box) : undefined,
-      needsReview: !!quoted && noteWords.includes(quoted), passageText };
+    return { text, region: text && !repeatsEnding ? parseRegion(item.box) : undefined,
+      needsReview: !!match, passageText };
   });
   const arrows: PageArrow[] = [];
   if (Array.isArray(value.arrows)) {

@@ -6,7 +6,14 @@ import { nextLookupAttempt, record } from "./diagnostics";
 
 type Props = { scan: string; passage: string; header: string; title: string; author: string };
 
-export function BookDetails({ scan, passage, header, title, author }: Props) {
+export function BookDetails(props: Props | { message: string }) {
+  return <section aria-label="Book details">
+    <h3>Book details</h3>
+    {"message" in props ? <p className="source">{props.message}</p> : <BookLookup {...props} />}
+  </section>;
+}
+
+function BookLookup({ scan, passage, header, title, author }: Props) {
   const [book, setBook] = useState<Awaited<ReturnType<typeof lookupBook>> & { attempt: number }>();
   const [attempt, setAttempt] = useState(0);
   const [coverIndex, setCoverIndex] = useState(0);
@@ -45,8 +52,7 @@ export function BookDetails({ scan, passage, header, title, author }: Props) {
   const status = error || "Looking up book details…";
   const cover = book?.covers[coverIndex];
 
-  return <div>
-    <h3>Book details</h3>
+  return <>
     {book?.reason === "matched" ? <div className="book-edition" role="status">
       {cover && <img key={cover.url} className="book-cover" src={cover.url}
         alt={`Cover of ${book.title}`} referrerPolicy="no-referrer"
@@ -72,5 +78,5 @@ export function BookDetails({ scan, passage, header, title, author }: Props) {
     </div> : <p role="status">{book ? book.reason === "no_match" ? "No clear book match."
       : "Book details could not be verified from a source." : status}</p>}
     {(error || book?.reason === "empty_response" || book?.reason === "missing_sources") && <button onClick={() => setAttempt(value => value + 1)}>Retry book lookup</button>}
-  </div>;
+  </>;
 }

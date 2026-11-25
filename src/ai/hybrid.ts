@@ -1,7 +1,8 @@
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema } from "firebase/ai";
 import { configureFirebase } from "../firebase";
-import { ExtractionResponseError, overlapRatio, parsePassageNotes, parseFields, quickFormat, type Region } from "./prompts";
+import { ExtractionResponseError, overlapRatio, parsePassageNotes, parseFields, quickFormat, recoveryFormat, parseRegion, noteMatch, words, type Region } from "./prompts";
 import { sharesSubject, matchPassages, boxPrompts, boxReadFormat, type BoxKind } from "./annotations";
+import { findMarks, cropMark, type Mark } from "./marked-lines";
 import { findMarginArrows } from "./margin-arrows";
 import { hasTextEvidence, highlightBands } from "./region-evidence";
 import { searchGoogleBooks } from "./book-covers";
@@ -12,6 +13,9 @@ const createOptions: { signal?: AbortSignal } = {};
 let model: ReturnType<typeof getGenerativeModel> | undefined;
 
 export async function initDeviceModel(onProgress: (progress: number) => void) {
+  if (!("LanguageModel" in window) || !window.LanguageModel) {
+    throw new Error("Chrome’s on-device model is unavailable.");
+  }
   model ??= getGenerativeModel(getAI(configureFirebase(), { backend: new GoogleAIBackend() }), {
     mode: InferenceMode.ONLY_ON_DEVICE,
     onDeviceParams: { createOptions, promptOptions },
@@ -91,9 +95,28 @@ export function cropRegion(bitmap: ImageBitmap, region: Region, maxWidth = 720, 
   });
 }
 
+async function readLocal(prompt: string, schema: object, data: string, signal: AbortSignal) {
+  const text = await serial(async () => {
+    signal.throwIfAborted();
+    promptOptions.responseConstraint = schema;
+    createOptions.signal = promptOptions.signal = signal;
+    const { response } = await model!.generateContent([prompt, { type: "inlineData", inlineData: { data, mimeType: "image/png" } }]);
+    return { text: response.text(), source: response.inferenceSource };
+  });
+  signal.throwIfAborted();
+  return text;
+}
+
+function boxText(response: string) {
+  let value;
+  try { value = JSON.parse(response); } catch { throw new ExtractionResponseError("unreadable_response"); }
+  if (typeof value?.text !== "string") throw new ExtractionResponseError("incomplete_response");
+  return value.text.trim() as string;
+}
+
 /** Reads one reader-drawn box on this device from a full-resolution crop (Chrome reads images at up to 768 px). */
 export async function readBox(bitmap: ImageBitmap, region: Region, kind: BoxKind, signal: AbortSignal) {
-  if (!model) throw new Error("Prepare the local model first.");
+  if (!model) throw new Error("Chrome’s on-device model is unavailable.");
   const crop = await cropRegion(bitmap, region, 768, 768);
   let data: string;
   try {
@@ -107,25 +130,98 @@ export async function readBox(bitmap: ImageBitmap, region: Region, kind: BoxKind
   } finally {
     crop.close();
   }
-  const text = await serial(async () => {
-    signal.throwIfAborted();
-    promptOptions.responseConstraint = boxReadFormat;
-    createOptions.signal = promptOptions.signal = signal;
-    const { response } = await model!.generateContent([boxPrompts[kind], { type: "inlineData", inlineData: { data, mimeType: "image/png" } }]);
-    return response.text();
-  });
-  signal.throwIfAborted();
-  let value;
-  try { value = JSON.parse(text); } catch { throw new ExtractionResponseError("unreadable_response"); }
-  if (typeof value?.text !== "string") throw new ExtractionResponseError("incomplete_response");
-  return value.text.trim() as string;
+  return boxText((await readLocal(boxPrompts[kind], boxReadFormat, data, signal)).text);
 }
 
 /** What happened to each model box: used, absent or malformed, overlapping the other box, or no strokes inside. */
 export type BoxOutcome = "accepted" | "missing" | "overlap" | "no_evidence";
 
+type CheckedPassage = ReturnType<typeof parseFields>["passages"][number] & { id: string; box: BoxOutcome };
+export type Recovery = {
+  trigger: "empty" | "repeats_note" | "overlap" | "mark_mismatch";
+  method: "crop" | "page";
+  outcome: "recovered" | "unresolved" | "failed";
+};
+
+function atMark(region: Region | undefined, mark: Mark) {
+  if (!region) return false;
+  const m = mark.region;
+  // A paragraph containing the marked sentence is too broad to confirm its endpoints.
+  return overlapRatio(region, m) > .55 && region.width >= .75 * m.width && region.width <= m.width * 1.5 && region.height <= m.height * 2;
+}
+
+async function recoverPassages(photo: Photo, data: string, pixels: ImageData, marks: Mark[],
+  first: CheckedPassage[], notes: ReturnType<typeof parseFields>["notes"], signal: AbortSignal
+): Promise<{ passages: CheckedPassage[]; recovery?: Recovery }> {
+  const unmatched = marks.filter(mark => !first.some(p => !p.needsReview && atMark(p.region, mark)));
+  const singleMismatch = first.filter(p => p.text).length === 1 && marks.length > 0 && unmatched.length === marks.length;
+  const doubtful = first.filter(p => !p.text || p.needsReview || p.box === "overlap" || singleMismatch);
+  if (!doubtful.length && !unmatched.length) return { passages: first };
+  const mark = marks.length === 1 && unmatched.length === 1 ? marks[0] : undefined;
+  const recovery: Recovery = {
+    trigger: first.some(p => p.needsReview) ? "repeats_note" : first.some(p => p.box === "overlap") ? "overlap"
+      : first.some(p => !p.text) ? "empty" : "mark_mismatch",
+    method: mark ? "crop" : "page", outcome: "unresolved",
+  };
+  const held = first.map(p => doubtful.includes(p) ? { ...p, region: undefined, needsReview: true } : p);
+  try {
+    let recovered: { text: string; region?: Region }[];
+    if (mark) {
+      const crop = cropMark(photo.bitmap, mark).toDataURL("image/png").split(",")[1];
+      const response = await readLocal("Read only the typeset words in this marked line crop. Ignore handwriting, arrows and sticky notes. Return empty text if there is no printed passage.", boxReadFormat, crop, signal);
+      recovered = [{ text: boxText(response.text), region: mark.region }];
+    } else {
+      const hints = marks.map(m => m.region).slice(0, 20).map(r =>
+        [r.y, r.x, r.y + r.height, r.x + r.width].map(n => Math.round(n * 1000)));
+      const prompt = "Read only the typeset words directly underlined or highlighted on this book page. Stop at the last marked word. Ignore sticky notes, handwriting, arrows and unmarked print. Return each quotation in reading order with its box [ymin,xmin,ymax,xmax] from 0 to 1000. Return an empty passages array when none are legible." +
+        (hints.length ? " Estimated marked lines: " + JSON.stringify(hints) : "");
+      const response = JSON.parse((await readLocal(prompt, recoveryFormat, data, signal)).text);
+      if (!Array.isArray(response?.passages)) throw new ExtractionResponseError("incomplete_response");
+      recovered = response.passages.map((p: { text: string; box: unknown }) => {
+        if (typeof p?.text !== "string") throw new ExtractionResponseError("incomplete_response");
+        return { text: p.text.trim(), region: parseRegion(p.box) };
+      });
+    }
+    const keep = first.filter(p => !doubtful.includes(p));
+    const merged = keep.slice();
+    const seen = new Set<string>();
+    const noteWords = notes.map(note => words(note.text));
+    const firstDoubtful = first.findIndex(p => doubtful.includes(p));
+    let insertion = firstDoubtful < 0 ? keep.length : firstDoubtful;
+    for (const p of recovered) {
+      const key = words(p.text);
+      if (!key || seen.has(key)) continue;
+      const candidate = p.region;
+      if (candidate && notes.some(n => n.region && overlapRatio(n.region, candidate) > .5)) continue;
+      if (noteMatch(key, noteWords)) continue;
+      if (!mark && noteWords.some(note => ` ${note} `.includes(` ${key} `))) continue;
+      const existing = keep.find(item => words(item.text) === key);
+      if (existing) {
+        seen.add(key);
+        insertion = merged.indexOf(existing) + 1;
+        continue;
+      }
+      const region = candidate && (mark || hasTextEvidence(pixels, candidate)) ? candidate : undefined;
+      if (!mark && unmatched.length && doubtful.some(d => words(d.text) === key) && !marks.some(m => atMark(region, m))) continue;
+      seen.add(key);
+      merged.splice(insertion++, 0, {
+        text: p.text, region, id: crypto.randomUUID(), needsReview: false,
+        passageText: "present", box: region ? "accepted" : "missing",
+      });
+    }
+    if (merged.length > keep.length) {
+      recovery.outcome = "recovered";
+      return { passages: merged, recovery };
+    }
+  } catch {
+    signal.throwIfAborted();
+    recovery.outcome = "failed";
+  }
+  return { passages: held, recovery };
+}
+
 export async function extractEntry(photo: Photo, signal: AbortSignal) {
-  if (!model) throw new Error("Prepare the local model first.");
+  if (!model) throw new Error("Chrome’s on-device model is unavailable.");
   const data = photo.canvas.toDataURL("image/png").split(",")[1];
   const { width, height } = photo.canvas;
   const pixels = photo.canvas.getContext("2d")?.getImageData(0, 0, width, height);
@@ -133,14 +229,8 @@ export async function extractEntry(photo: Photo, signal: AbortSignal) {
   const prompt = bands.length > 1 && bands.length <= 20
     ? quickFormat.prompt + `\nInspect these ${bands.length} coloured bands (page coordinates): ${JSON.stringify(bands)}. For each band that contains highlighted print, copy just its printed words. Use underlined_passage for the first quotation and additional_passages for the rest.`
     : quickFormat.prompt;
-  const response = await serial(async () => {
-    signal.throwIfAborted();
-    promptOptions.responseConstraint = quickFormat.schema;
-    createOptions.signal = promptOptions.signal = signal;
-    return (await model!.generateContent([prompt, { type: "inlineData", inlineData: { data, mimeType: "image/png" } }])).response;
-  });
-  signal.throwIfAborted();
-  const page = parseFields(response.text());
+  const response = await readLocal(prompt, quickFormat.schema, data, signal);
+  const page = parseFields(response.text);
   const arrows = pixels ? [...page.arrows, ...findMarginArrows(pixels)] : page.arrows;
   function checked(region: Region | undefined, others: { region?: Region }[]) {
     let box: BoxOutcome = "missing";
@@ -150,13 +240,21 @@ export async function extractEntry(photo: Photo, signal: AbortSignal) {
     }
     return { id: crypto.randomUUID(), box, region: box === "accepted" ? region : undefined };
   }
-  const notes = await Promise.all(page.notes.map(async note => {
-    const location = checked(note.region, page.passages);
-    const crop = location.region ? await cropRegion(photo.bitmap, location.region).catch(() => undefined) : undefined;
-    return { ...note, ...location, crop };
-  }));
   const checkedPassages = page.passages.map(item => ({ ...item, ...checked(item.region, page.notes) }));
-  const present = checkedPassages.filter(item => item.text);
+  const selection = pixels ? await recoverPassages(photo, data, pixels, findMarks(pixels, bands), checkedPassages, page.notes, signal)
+    : { passages: checkedPassages, recovery: undefined };
+  const firstNotes = page.notes.map(note => ({ ...note, ...checked(note.region, page.passages) }));
+  const notes = await Promise.all(firstNotes.map(async note => {
+    // A corrected passage can occupy a box originally labelled as handwriting.
+    // Keep the local transcript, but never display that print as a handwriting crop.
+    const region = note.region;
+    if (region && selection.passages.some(p => p.region && overlapRatio(region, p.region) > .5)) {
+      return { ...note, region: undefined, crop: undefined };
+    }
+    const crop = region ? await cropRegion(photo.bitmap, region).catch(() => undefined) : undefined;
+    return { ...note, crop };
+  }));
+  const present = selection.passages.filter(item => item.text);
   // Unlocated passages retain their model reading-order slots.
   const located = present.filter(p => p.region).sort((a, b) => a.region!.y - b.region!.y || a.region!.x - b.region!.x);
   let next = 0;
@@ -169,8 +267,9 @@ export async function extractEntry(photo: Photo, signal: AbortSignal) {
   return {
     ...page, notes, passages, arrows, links, textLink, needsReview: passages.some(p => p.needsReview),
     passage: passages.filter(p => !p.needsReview).map(p => p.text).join("\n\n"),
+    noteBoxes: firstNotes.map(n => n.box),
     passageBoxes: checkedPassages.map(p => p.box), passageTexts: checkedPassages.map(p => p.passageText),
-    source: response.inferenceSource,
+    recovery: selection.recovery, source: response.source,
   };
 }
 

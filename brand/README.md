@@ -40,7 +40,7 @@ The dashed outline is ink at 60% opacity. Never use the yellow as a text colour,
 
 The app has one animation, in `src/HybridFlight.tsx`. It retells the logo's idea with the reader's own page: the handwritten note lifts out of the photo and stays on this device, and the printed passage travels to Cloud AI as text.
 
-- **Truthful order.** The photo goes to the device first and a highlighter band sweeps it while the model reads. When the result arrives, the real handwriting is cut from the photo, leaves a dashed outline behind (like the logo) and settles in "On this device". The passage is marked with a highlighter swipe. It flies to "Cloud AI" when automatic passage enrichment starts, and returns if sending fails.
+- **Truthful order.** The photo goes to the device first and a highlighter band sweeps it while the model reads. When the result arrives, the real handwriting is cut from the photo, leaves a dashed outline behind (like the logo) and settles in "On this device". The passage is marked with a highlighter swipe. The Cloud AI box previews the eligible printed text and running header. The passage flies when the reader selects **Send to Cloud AI**. If sending fails, the preview offers a retry.
 - **Real crops, with a fallback.** The on-device model returns one box per handwritten note and one for each separately marked quotation. Each note with a usable crop lifts into the device tray. A note with a missing or implausible box appears there as transcribed text.
 - **Feel.** Lifts tilt a few degrees and follow a short arc, like a note being picked up. Ease `cubic-bezier(.2,.7,.2,1)`, 0.7 to 1 s per move, about 2.5 s in total after the result arrives.
 - **Performance.** Animate only `transform` and `opacity` with the Web Animations API. Measure each move once (FLIP): render the item in its final place, then animate it from where it came from. Crop once from the decoded bitmap. Set `will-change` only while moving. A resize mid-move jumps to the end state.
@@ -57,6 +57,19 @@ When the reader draws their own boxes, the photo becomes a drawing surface besid
 - Each box carries a small number chip in ink on white, using the body font. The same number appears in the list.
 - Show a note’s linked passage using the existing box number and body font. Use the standard labelled select for corrections.
 - Nothing animates. Boxes follow the pointer directly.
+
+#### Cloud controls in manual selection
+
+Place **Cloud AI** and **Book details** below the editor as soon as manual selection opens. Keep both sections visible as the selection changes. Use the same **Send to Cloud AI** label as automatic selection.
+
+| Reader’s state | Cloud AI | Book details |
+| --- | --- | --- |
+| No passages drawn or ticked | Show the disabled send button. Explain how to draw a printed passage or tick **Include for Cloud AI**. | Explain that sending the selected text starts the process of identifying the book. |
+| A ticked passage is still being read | Keep the button disabled and show the on-device reading status. | Keep the pre-send explanation visible. |
+| Selected print is ready | Preview the selected text and any running header above the enabled button. | Wait for the reader to send. |
+| Reader has sent the selection | Disable duplicate sends. Show passage notes or the enrichment error with its retry action. | After enrichment succeeds, show lookup progress, then the edition, no-match message or error. |
+
+Editing the selection clears the previous confirmation and book result. Update the preview and let the reader send the revised text explicitly.
 
 ## Typography
 

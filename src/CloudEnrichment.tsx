@@ -16,7 +16,6 @@ export function CloudEnrichment({ scan, passage, header, onCloud }: Props) {
   useEffect(() => {
     let active = true;
     record(scan, "cloud", "started");
-    onCloud?.("sending");
     void enrichPassage(passage, header).then(notes => {
       record(scan, "cloud", "succeeded");
       if (!active) return;
@@ -31,14 +30,17 @@ export function CloudEnrichment({ scan, passage, header, onCloud }: Props) {
     return () => { active = false; };
   }, [scan, passage, header, onCloud, attempt]);
 
-  return <section aria-label="Cloud AI">
-    <h3>Passage notes</h3>
-    <p role="status">{error || (result ? result.text : "Processing printed text with Cloud AI…")}</p>
-    {result && <p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p>}
-    {result && <BookDetails scan={scan} passage={passage} header={header} title={result.title} author={result.author} />}
-    {error && <button onClick={() => {
-      setError("");
-      setAttempt(value => value + 1);
-    }}>Retry Cloud AI</button>}
-  </section>;
+  return <>
+    <section aria-label="Passage notes">
+      <h3>Passage notes</h3>
+      <p role="status">{error || (result ? result.text : "Processing printed text with Cloud AI…")}</p>
+      {result && <p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p>}
+      {error && !onCloud && <button onClick={() => {
+        setError("");
+        setAttempt(value => value + 1);
+      }}>Retry Cloud AI</button>}
+    </section>
+    {result ? <BookDetails scan={scan} passage={passage} header={header} title={result.title} author={result.author} />
+      : <BookDetails message={error ? "Retry Cloud AI to look up the book." : "Book lookup starts after the passage notes are ready."} />}
+  </>;
 }

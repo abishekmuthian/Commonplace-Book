@@ -1,5 +1,5 @@
 import type { BoxKind } from "./ai/annotations";
-import type { BoxOutcome, CoverSource, IdentifierClue, PageArea } from "./ai/hybrid";
+import type { BoxOutcome, CoverSource, IdentifierClue, PageArea, Recovery } from "./ai/hybrid";
 import type { PassageText } from "./ai/prompts";
 import type { CoverSearch } from "./ai/book-covers";
 
@@ -18,6 +18,7 @@ type Metadata = {
   boxKind?: BoxKind;
   linkedNoteCount?: number;
   textLink?: boolean;
+  recovery?: Recovery;
   noteBoxes?: BoxOutcome[];
   passageBoxes?: BoxOutcome[];
   passageTexts?: PassageText[];
@@ -31,7 +32,7 @@ type Metadata = {
   coverSource?: CoverSource;
   imageWidth?: number;
   imageHeight?: number;
-  reason?: "aborted" | "awaiting_page_selection" | "unreadable_response" | "incomplete_response" | "matched" | "no_match" | "missing_sources" | "empty_response" | "request_error" | "unreadable_notes" | "incomplete_notes" | "no_candidates" | "placeholder";
+  reason?: "aborted" | "awaiting_page_selection" | "awaiting_model_activation" | "local_model_unavailable" | "unreadable_response" | "incomplete_response" | "matched" | "no_match" | "missing_sources" | "empty_response" | "request_error" | "unreadable_notes" | "incomplete_notes" | "no_candidates" | "placeholder";
 };
 type Entry = Metadata & { browserError?: string; status?: number; time: string; stage: Stage; outcome: Outcome; code?: string };
 const recent = new Map<string, Entry[]>();

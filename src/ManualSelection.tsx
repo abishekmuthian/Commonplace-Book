@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { boxKinds, countBoxes, matchPassages, kindLabels, type BoxKind, type PageBox } from "./ai/annotations";
 import { decodePage, readBox, type PageArea } from "./ai/hybrid";
 import { ExtractionResponseError, type Region, type PageArrow } from "./ai/prompts";
+import { BookDetails } from "./BookDetails";
 import { CloudEnrichment } from "./CloudEnrichment";
 import { record } from "./diagnostics";
 
@@ -80,8 +81,8 @@ export function ManualSelection(props: Props) {
     const target = note.linkedPassage === undefined ? links.get(note.id) : note.linkedPassage;
     return target ? `Passage ${number(target)}` : "Unlinked";
   }
-  const chosen = ordered.filter(b => b.kind === "passage" && included.has(b.id));
-  const passage = chosen.map(b => b.text.trim()).filter(Boolean).join("\n\n");
+  const chosen = passages.filter(b => included.has(b.id));
+  const passage = chosen.filter(b => b.status === "ready").map(b => b.text.trim()).filter(Boolean).join("\n\n");
   const waiting = chosen.some(b => b.status === "reading");
 
   function patch(id: string, change: Partial<PageBox>) {
@@ -122,6 +123,7 @@ export function ManualSelection(props: Props) {
   }
   /** Keyboard nudges arrive in bursts, so read once they settle. */
   function readSoon(id: string, region: Region, kind: BoxKind) {
+    setConfirmed(undefined);
     clearTimeout(timers.current.get(id));
     reads.current.get(id)?.abort();
     patch(id, { status: "reading" });
@@ -229,7 +231,6 @@ export function ManualSelection(props: Props) {
       ? { ...r, width: clamp(r.width + delta[0], MIN_W, 1 - r.x), height: clamp(r.height + delta[1], MIN_H, 1 - r.y) }
       : { ...r, x: clamp(r.x + delta[0], 0, 1 - r.width), y: clamp(r.y + delta[1], 0, 1 - r.height) };
     patch(box.id, { region });
-    setConfirmed(undefined);
     readSoon(box.id, region, box.kind);
   }
 
@@ -249,7 +250,7 @@ export function ManualSelection(props: Props) {
   const status = (b: PageBox) => b.status === "reading" ? "Reading on this device…" : b.status === "failed" ? "Couldn't read this box." : "";
 
   return <section className="annotation-review manual-selection">
-    <h2>Draw your own boxes</h2>
+    <h2>Manual selection</h2>
     <fieldset className="box-kinds">
       <legend>Next box</legend>
       {boxKinds.map(kind => <label key={kind}>
@@ -286,8 +287,8 @@ export function ManualSelection(props: Props) {
               </button>
               {b.status === "failed" && <button className="retry" onClick={() => void read(b.id, b.region, b.kind)}>Retry reading</button>}
               {b.kind === "passage" && <label className="include-mark"><input type="checkbox"
-                aria-label={`Include printed passage ${number(b.id)} in enrichment`} checked={included.has(b.id)}
-                onChange={event => { include(b.id, event.target.checked); setConfirmed(undefined); }} /> Include in enrichment</label>}
+                aria-label={`Include printed passage ${number(b.id)} for Cloud AI`} checked={included.has(b.id)}
+                onChange={event => { include(b.id, event.target.checked); setConfirmed(undefined); }} /> Include for Cloud AI</label>}
             </li>)}</ul>
           </div>;
         })}
@@ -307,7 +308,7 @@ export function ManualSelection(props: Props) {
       </select>
       <label>{selected.kind === "passage" ? "Printed text" : selected.kind === "note" ? "Note text" : "Visible label"}
         <textarea rows={3} value={selected.text} disabled={selected.status === "reading"}
-          onChange={e => { patch(selected.id, { text: e.target.value }); setConfirmed(undefined); }} /></label>
+          onChange={e => { patch(selected.id, { text: e.target.value, status: "ready" }); setConfirmed(undefined); }} /></label>
       {selected.kind === "note" && <><label htmlFor="passage-link">Linked passage</label>
         <select id="passage-link" value={selected.linkedPassage === null ? "unlinked" : selected.linkedPassage ?? "auto"}
           onChange={e => {
@@ -329,13 +330,22 @@ export function ManualSelection(props: Props) {
       <label>Printed running header<input value={header} onChange={e => { setHeader(e.target.value); setConfirmed(undefined); }} /></label>
       <label>Page number<input value={pageNumber} onChange={e => { setPageNumber(e.target.value); setConfirmed(undefined); }} /></label>
     </div>
-    {passage ? <div className="send-preview"><h3>Print to send to Cloud AI</h3>
-      <dl><dt>Running header</dt><dd>{header.trim() || "—"}</dd><dt>Selected passages</dt><dd>{passage}</dd></dl>
-      <button disabled={!!confirmed || waiting} onClick={() => {
+    <section className="send-preview" aria-label="Cloud AI">
+      <h3>Cloud AI</h3>
+      {passage && <dl>
+        {header.trim() && <><dt>Running header</dt><dd>{header.trim()}</dd></>}
+        <dt>Selected passages</dt><dd>{passage}</dd>
+      </dl>}
+      {waiting ? <p role="status">Reading the selected passages on this device…</p>
+        : !passage && <p>{!passages.length ? "Draw a printed passage box to select text for Cloud AI."
+          : chosen.length ? "Read the selected passage again or edit its printed text."
+          : "Tick Include for Cloud AI beside a printed passage to preview it here."}</p>}
+      <button type="button" disabled={!passage || waiting || !!confirmed} onClick={() => {
         record(props.scan, "manual", "succeeded", undefined, { boxCounts: countBoxes(boxes) });
         setConfirmed({ passage, header: header.trim() });
-      }}>{waiting ? "Waiting for this device to finish reading" : "Enrich selected passages"}</button>
-    </div> : <p role="status">No printed passages selected. Your boxes stay on this device.</p>}
-    {confirmed && <CloudEnrichment scan={props.scan} {...confirmed} />}
+      }}>Send to Cloud AI</button>
+    </section>
+    {confirmed ? <CloudEnrichment scan={props.scan} {...confirmed} />
+      : <BookDetails message="Send the selected printed text to Cloud AI to look up the book." />}
   </section>;
 }

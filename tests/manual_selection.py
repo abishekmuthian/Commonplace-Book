@@ -3,6 +3,7 @@
 Offline checks for automatic selection followed by manual box drawing with a mouse, touch and keyboard.
 Chrome's on-device model is stubbed and network requests are intercepted.
 """
+import base64
 import io
 import json
 import os
@@ -11,7 +12,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,16 +74,71 @@ window.reads=[]; window.LanguageModel={availability:async()=>'available',create:
     const words=JSON.stringify(messages);
     if(opts.responseConstraint.properties.handwritten_note){
       window.reads.push('page');
+      if (window.pausePageRead) {
+        window.pausePageRead = false;
+        window.pageReadPaused = true;
+        await new Promise((_, reject) => {
+          opts.signal.throwIfAborted();
+          opts.signal.addEventListener('abort', () => reject(opts.signal.reason), { once: true });
+        });
+      }
       window.sawTwoBands = words.includes('Inspect these 2 coloured bands');
       if (window.scanFixture) return JSON.stringify(window.scanFixture);
       return JSON.stringify({handwritten_note:'private auto note',underlined_passage:'Auto printed passage',
         page_header:'Printed header',page_number:'12',
         handwritten_note_box:[80,120,160,640],underlined_passage_box:[410,120,490,640]});
     }
+    if(opts.responseConstraint.properties.passages || words.includes('marked line crop')){
+      const crop=words.includes('marked line crop');
+      window.reads.push(crop?'crop recovery':'page recovery');
+      if(window.pauseRecovery){
+        window.pauseRecovery=false;window.pageReadPaused=true;
+        await new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(opts.signal.reason),{once:true}));
+      }
+      if(crop){
+        const image=messages.flatMap(m=>m.content).find(p=>p.type==='image').value;
+        const canvas=document.createElement('canvas'); canvas.width=image.width; canvas.height=image.height;
+        canvas.getContext('2d').drawImage(image,0,0);window.recoveryCrop=canvas.toDataURL();
+        return JSON.stringify({text:window.cropText || ''});
+      }
+      if(window.failRecovery) throw new Error('Recovery failed');
+      return JSON.stringify({passages:window.pageRecovery || []});
+    }
     const kind=words.includes('printed book page')?'passage':words.includes('handwritten note')?'note':'marker';
     window.reads.push(kind);
     return JSON.stringify({text:kind==='passage'?'Drawn printed text':kind==='note'?'private drawn note':''});
   }})};"""
+
+
+def stop_reading(page, original_button, name):
+    stop = page.get_by_role("button", name="Stop reading", exact=True)
+    expect(stop).to_be_enabled()
+    page.wait_for_function("window.pageReadPaused")
+    assert original_button.text_content().strip() == "Stop reading"
+    stop.click()
+    expect(page.get_by_text("Reading stopped. Choose another page or photo.")).to_be_visible()
+    expect(stop).to_have_count(0)
+    expect(page.get_by_role("heading", name="Transcription")).to_have_count(0)
+    expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
+    page.evaluate("window.pageReadPaused = false")
+
+
+def verify_upload_cancellation(page):
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    before = page.evaluate("reads.slice()")
+    upload = button("Choose file").element_handle()
+    file_input = page.locator("input[type=file]")
+    file_input.set_input_files(dict(name="wide.png", mimeType="image/png", buffer=png(500, 400)))
+    expect(button("Left page")).to_be_visible()
+    expect(button("Stop reading")).to_have_count(0)
+    assert page.evaluate("reads") == before
+
+    page.evaluate("window.pausePageRead = true")
+    button("Left page").click()
+    stop_reading(page, upload, "Choose file")
+    file_input.set_input_files(picture())
+    expect(page.get_by_role("heading", name="Transcription")).to_be_visible()
+    assert page.evaluate("reads") == before + ["page", "page"]
 
 
 def verify(browser, dist, width, motion):
@@ -91,6 +147,7 @@ def verify(browser, dist, width, motion):
     page = context.new_page()
     calls, errors, books_queries, cover_ids = [], [], [], []
     books_api = dict(phase="edition")
+    fail_enrichment = False
     page.on("pageerror", lambda error: errors.append(str(error)))
 
     def respond(route):
@@ -104,7 +161,7 @@ def verify(browser, dist, width, motion):
             assert "inlineData" not in json.dumps(body)
             calls.append(("tools" in body, json.loads(body["contents"][0]["parts"][1]["text"])))
             if "tools" not in body:
-                text = json.dumps(dict(notes="Summary", title="", author=""))
+                text = "{}" if fail_enrichment else json.dumps(dict(notes="Summary", title="", author=""))
                 return route.fulfill(json={"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP"}]})
             # A matched edition whose Google Books ID only yields the "image not available" placeholder.
             edition = dict(title="Printed Book", author="", publisher="", year="", isbn="9783952506905", googleBooksId="XXXXXXXXXXXX")
@@ -139,17 +196,91 @@ def verify(browser, dist, width, motion):
     page.goto("http://localhost/")
     button = lambda name: page.get_by_role("button", name=name, exact=True)
     reads = lambda: page.evaluate("reads")
-    button("Prepare local model").click()
-    page.locator("input[type=file]").set_input_files(picture())
+    expect(button("Choose file")).to_be_enabled()
+    expect(button("Open camera")).to_have_count(0)
+    expect(button("Use phone camera")).to_be_enabled()
+    expect(page.locator("input[type=file]")).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
-    # Automatic selection runs first and enriches its passage as before.
-    expect(page.get_by_text("Auto printed passage").first).to_be_visible()
+    options = button("Options")
+    setup = page.get_by_text("Chrome setup", exact=True)
+    settings = page.get_by_text("Settings", exact=True)
+    expect(setup).to_be_hidden()
+    options.press("Enter")
+    expect(setup).to_be_visible()
+    expect(settings).to_be_visible()
+    panel = page.locator("#scanner-options").bounding_box()
+    gear = options.bounding_box()
+    assert abs(panel["x"] + panel["width"] - gear["x"] - gear["width"]) < 2, (panel, gear)
+    options.press("Tab")
+    expect(setup).to_be_focused()
+    setup.press("Enter")
+    expect(page.get_by_text("chrome://on-device-internals")).to_be_visible()
+    settings.press("Enter")
+    with page.expect_download() as download:
+        button("Download log").click()
+    assert download.value.suggested_filename == "commonplace-diagnostics.json"
+    page.keyboard.press("Escape")
+    expect(setup).to_be_hidden()
+    expect(options).to_be_focused()
+
+    if not touch:
+        # A first-time download can require another click after the file picker consumes activation.
+        page.evaluate("""() => {
+          const create = LanguageModel.create;
+          let firstAttempt = true;
+          LanguageModel.availability = async () => window.modelDownloaded ? 'available' : 'downloadable';
+          LanguageModel.create = async (options) => {
+            if (firstAttempt) {
+              firstAttempt = false;
+              await new Promise(resolve => setTimeout(resolve, 0));
+              throw new DOMException('', 'NotAllowedError');
+            }
+            if (!window.modelDownloaded) {
+              if (!navigator.userActivation.isActive) throw new DOMException('', 'NotAllowedError');
+              const monitor = new EventTarget();
+              options.monitor(monitor);
+              monitor.dispatchEvent(Object.assign(new Event('downloadprogress'), {loaded: 0.5}));
+              await new Promise(resolve => { window.finishModelDownload = resolve; });
+              window.modelDownloaded = true;
+            }
+            return create();
+          };
+        }""")
+    with page.expect_file_chooser() as chooser:
+        button("Choose file").press("Enter")
+    chooser.value.set_files(picture())
+    if not touch:
+        expect(button("Read photo")).to_be_visible()
+        assert reads() == []
+        button("Read photo").click()
+        expect(page.get_by_text("Downloading model · 50%")).to_be_visible()
+        page.evaluate("window.finishModelDownload()")
+
+    cloud = page.get_by_role("group", name="Cloud AI")
+    send = cloud.get_by_role("button", name="Send to Cloud AI", exact=True)
+    select_manually = button("Select manually")
+    expect(cloud.locator(".flight-passage")).to_have_text("Auto printed passage")
+    expect(cloud.get_by_text("Header · Printed header")).to_be_visible()
+    image = page.locator(".flight-photo").bounding_box()
+    control = select_manually.bounding_box()
+    assert control["y"] >= image["y"] + image["height"] - 1
+    assert image["x"] <= control["x"] + control["width"] / 2 <= image["x"] + image["width"]
+    header = cloud.locator(".flight-chip").bounding_box()
+    assert send.bounding_box()["y"] >= header["y"] + header["height"] - 1
+    assert not calls and not books_queries
+    select_manually.focus()
+    page.keyboard.press("Tab")
+    expect(send).to_be_focused()
+    send.press("Enter")
     expect(page.get_by_text("Summary", exact=True)).to_be_visible()
     expect(page.get_by_text("ISBN 9783952506905")).to_be_visible()
     page.wait_for_function("""Object.keys(localStorage).filter(k=>k.startsWith('commonplace.scan'))
       .flatMap(k=>JSON.parse(localStorage[k])).some(e=>e.stage==='book_cover' && e.outcome==='succeeded')""")
     covers = page.evaluate("""Object.keys(localStorage).filter(k=>k.startsWith('commonplace.scan'))
       .flatMap(k=>JSON.parse(localStorage[k])).filter(e=>e.stage==='book_cover')""")
+    assert [lookup for lookup, _ in calls] == [False, True]
+    assert calls[0][1] == {"underlined_passage": "Auto printed passage", "page_header": "Printed header"}
     # One title query finds the book; the edition carrying the ISBN beats lookalikes and other editions.
     assert [(e["outcome"], e.get("coverSource")) for e in covers] == [("started", None), ("succeeded", "google_books_search")], covers
     assert covers[0]["coverSources"] == ["google_books_search", "google_books", "open_library"]
@@ -158,10 +289,34 @@ def verify(browser, dist, width, motion):
     assert books_queries == ['intitle:"Printed Book"'] and cover_ids == ["REALCOVER123"]
     books_api["phase"] = "title"
     assert reads() == ["page"]
-    button("Draw my own boxes").click()
+    select_manually.click()
     manual = page.locator(".manual-selection")
+    expect(manual.get_by_role("heading", name="Manual selection", exact=True)).to_be_visible()
+    manual_cloud = manual.get_by_role("region", name="Cloud AI", exact=True)
+    manual_send = manual_cloud.get_by_role("button", name="Send to Cloud AI", exact=True)
+    book_details = manual.get_by_role("region", name="Book details", exact=True)
+    expect(manual_cloud.get_by_role("heading", name="Cloud AI", exact=True)).to_be_visible()
+    expect(manual_send).to_be_visible()
+    expect(book_details.get_by_role("heading", name="Book details")).to_be_visible()
+    expect(manual_send).to_be_disabled()
+    inclusion = manual.get_by_role("checkbox").first
+    inclusion.check()
+    expect(manual_cloud.locator("dd").last).to_have_text("Auto printed passage")
+    expect(manual_send).to_be_enabled()
+    inclusion.uncheck()
+    expect(manual_send).to_be_visible()
+    expect(manual_send).to_be_disabled()
+    assert len(calls) == 2
     boxes = manual.locator(".manual-box:not(.draft)")
     expect(boxes).to_have_count(2)
+    expect(manual.locator(".manual-box.passage")).to_have_css("border-top-style", "solid")
+    expect(manual.locator(".manual-box.note")).to_have_css("border-top-style", "dashed")
+    figure = manual.locator("figure").bounding_box()
+    listing = manual.locator(".review-list").bounding_box()
+    if touch:
+        assert listing["y"] >= figure["y"] + figure["height"] - 1
+    else:
+        assert listing["x"] >= figure["x"] + figure["width"] - 1
     expect(page.locator(".flight")).to_have_count(0)
     assert reads() == ["page"], "Switching to manual selection must not rescan"
 
@@ -223,6 +378,12 @@ def verify(browser, dist, width, motion):
     expect(boxes).to_have_count(4)
     focused = page.locator(".manual-box:focus")
     expect(focused).to_have_count(1)
+    expect(focused.locator(".manual-handle")).to_have_count(4)
+    focused.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(focused).to_be_focused()
+    focused.hover()
+    expect(focused).to_have_css("box-shadow", "rgb(255, 240, 77) 0px 0px 0px 6px")
     before = len(reads())
     for key in ("ArrowRight", "ArrowRight", "Shift+ArrowDown"):
         page.keyboard.press(key)
@@ -234,8 +395,10 @@ def verify(browser, dist, width, motion):
     preview = manual.locator(".send-preview dd").last
     expect(preview).to_have_text("Drawn printed text")
     sent = len(calls)
-    button("Enrich selected passages").click()
+    manual_send.click()
+    expect(manual_send).to_be_disabled()
     expect(manual.get_by_text("Summary", exact=True)).to_be_visible()
+    expect(book_details.get_by_text("ISBN 9783952506905")).to_be_visible()
     assert calls[sent] == (False, {"underlined_passage": "Drawn printed text", "page_header": "Printed header"})
     # Without the ISBN among the results, the exact title wins over the summary. Its placeholder counts as a failure,
     # as does the one behind Gemini's ID, then Open Library fails.
@@ -259,6 +422,7 @@ def verify(browser, dist, width, motion):
     assert {"manual:started", "manual:succeeded", "box_read:started", "box_read:succeeded"} <= set(stages), stages
     assert all(word not in log for word in ("private", "Drawn", "Auto printed", "Printed header", "9783952506905", "XXXXXXXXXXXX", "REALCOVER", "OTHEREDITION", "SUMMARY", "test-key", "http"))
     # A second upload has two separate quotes. A long arrow wins over a nearer quote.
+    previous_calls = len(calls)
     file, fixture = linked_fixture()
     page.evaluate("s => window.scanFixture = s", fixture)
     page.locator("input[type=file]").set_input_files(file)
@@ -268,11 +432,23 @@ def verify(browser, dist, width, motion):
     expect(linked.nth(0).get_by_role("listitem")).to_have_text(["upper margin"])
     expect(linked.nth(1).get_by_role("listitem")).to_have_text(["arrow note", "lower margin"])
     expect(transcript.get_by_text("Unlinked notes").locator("+ dd li")).to_have_text(["between quotes", "invalid region"])
+    expect(cloud.locator(".flight-passage")).to_have_text("Upper quote\n\nLower quote")
+    expect(cloud).not_to_contain_text("margin")
+    assert len(calls) == previous_calls
+    fail_enrichment = True
+    send.click()
+    retry = cloud.get_by_role("button", name="Retry Cloud AI")
+    expect(retry).to_be_enabled()
+    expect(cloud.locator(".flight-passage")).to_have_text("Upper quote\n\nLower quote")
+    payload = (False, {"underlined_passage": "Upper quote\n\nLower quote", "page_header": "Two quotes"})
+    assert calls[previous_calls:] == [payload]
+    fail_enrichment = False
+    retry.click()
     expect(page.get_by_text("Summary", exact=True)).to_be_visible()
-    assert (False, {"underlined_passage": "Upper quote\n\nLower quote", "page_header": "Two quotes"}) in calls
+    assert [call for call in calls[previous_calls:] if not call[0]] == [payload, payload]
     expect(page.locator(".flight-mark")).to_have_count(2)
     assert reads().count("page") == 2
-    button("Draw my own boxes").click()
+    select_manually.click()
     items = manual.locator(".annotation-item")
     items.filter(has_text="arrow note").click()
     selector = manual.get_by_label("Linked passage", exact=True)
@@ -336,9 +512,9 @@ def verify(browser, dist, width, motion):
             expect(linked).to_have_count(1 if has_head else 0)
             if has_head:
                 expect(linked).to_have_text("Margin comment")
-            expect(page.get_by_text("Summary", exact=True)).to_be_visible()
+            expect(send).to_be_enabled()
         page.locator("input[type=file]").set_input_files(picture(highlights=True))
-        expect(page.get_by_text("Summary", exact=True)).to_be_visible()
+        expect(send).to_be_enabled()
         assert page.evaluate("window.sawTwoBands"), "Send both highlight locations to the on-device reader"
         # Rejected coordinates still allow an independent match from the transcriptions.
         note = "So periyar didn't dig Marxism much?"
@@ -350,16 +526,192 @@ def verify(browser, dist, width, motion):
             (dict(overlap, additional_passages=[dict(text="Another quotation", box=[])]), 0),
             (dict(overlap, underlined_passage=note), 0),
         ]:
-            page.evaluate("s => window.scanFixture = s", payload)
+            page.evaluate("s => {window.scanFixture = s; window.pageRecovery = [{text:s.underlined_passage,box:[]}];}", payload)
             page.locator("input[type=file]").set_input_files(picture())
             expect(transcript.get_by_text(payload["handwritten_note"], exact=True).last).to_be_visible()
             expect(linked).to_have_count(expected)
             expect(page.locator(".flight-mark, .flight-crop")).to_have_count(0)
             if expected:
                 expect(linked).to_have_text(note)
+                send.click()
                 expect(page.get_by_text("Summary", exact=True)).to_be_visible()
                 assert (False, {"underlined_passage": quote, "page_header": ""}) in calls
+        expect(cloud.get_by_text("No printed passage to send.")).to_be_visible()
+        expect(cloud.get_by_role("button")).to_have_count(0)
+        expect(select_manually).to_be_enabled()
+        assert [call for call in calls if not call[0] and call[1]["underlined_passage"] == note] == []
+        verify_recovery(page, calls)
+    page.evaluate("window.scanFixture = undefined")
+    verify_upload_cancellation(page)
+    assert not errors, errors
     context.close()
+
+
+def verify_recovery(page, calls):
+    sentence = "One of my favorite Stoic philosophers is Seneca."
+    sticky = "And the most quoted author by Seneca is Epicurus!"
+    font = ImageFont.truetype("DejaVuSans.ttf", 16)
+    image = Image.new("RGB", (600, 720), "white")
+    pen = ImageDraw.Draw(image)
+    pen.rectangle((40, 90, 490, 168), fill="yellow")
+    pen.text((50, 115), sticky, fill="black", font=font)
+    left, top = 45, 190
+    pen.text((left, top), sentence, fill="black", font=font)
+    right = left + round(pen.textlength(sentence, font=font))
+    baseline = pen.textbbox((left, top), sentence, font=font)[3] + 2
+    pen.line((left, baseline, right, baseline), fill="firebrick", width=2)
+    pen.text((right+4, top), "He", fill="blue", font=font)
+    pen.text((left, baseline+2), "was not only a thinker.", fill="blue", font=font)
+    image = image.transform(image.size, Image.Transform.AFFINE, (1, 0, 0, -.06, 1, 0), fillcolor="white")
+    file = io.BytesIO()
+    image.save(file, "PNG")
+    fixture = dict(name="slanted.png", mimeType="image/png", buffer=file.getvalue())
+    fields = dict(handwritten_note=sentence+" He was not only a thinker.", handwritten_note_box=[],
+                  underlined_passage=sticky, underlined_passage_box=[120, 65, 246, 820],
+                  page_header="Darius Foroux", page_number="6")
+    page.evaluate("([s,text])=>{window.scanFixture=s; window.cropText=text;}", [fields, sentence])
+    before = len(calls)
+    reads = page.evaluate("reads.length")
+    upload = page.locator("input[type=file]")
+    upload.set_input_files(fixture)
+    cloud = page.get_by_role("group", name="Cloud AI")
+    expect(cloud.locator(".flight-passage")).to_have_text(sentence)
+    assert page.evaluate("reads")[reads:] == ["page", "crop recovery"]
+    data = page.evaluate("window.recoveryCrop")
+    crop = Image.open(io.BytesIO(base64.b64decode(data.split(",")[1]))).convert("RGB")
+    # Check the actual pixels the SDK delivered to the model: the entire marked
+    # sentence fits, but neither the sticky note nor the blue continuation fits.
+    assert abs(crop.width - (right-left)) <= 4 and 10 <= crop.height <= 26, crop.size
+    def pixels(im):
+        return zip(*[iter(im.tobytes())] * 3)
+
+    assert sum(max(p) < 50 for p in pixels(crop)) >= .96 * sum(max(p) < 50 for p in pixels(image.crop((0,175,600,265))))
+    assert not any(b > r + 60 or min(r,g) > b + 80 for r,g,b in pixels(crop))
+    assert len(calls) == before
+    cloud.get_by_role("button", name="Send to Cloud AI").click()
+    expect(page.get_by_text("Summary", exact=True)).to_be_visible()
+    assert calls[before] == (False, {"underlined_passage": sentence, "page_header": fields["page_header"]})
+
+    # The crop identifies a visible mark, but its transcription may still be handwriting.
+    private = "This entire sentence is my handwritten note."
+    for note, note_box, crop_text in [
+        (private, [], "THIS entire sentence is my handwritten note!"),
+        (private, [], "is my handwritten note."),
+        (private, [250, 60, 370, 900], sentence),
+    ]:
+        page.evaluate("([s,text])=>{window.scanFixture=s;window.cropText=text;}", [
+            dict(fields, handwritten_note=note, handwritten_note_box=note_box, underlined_passage=""), crop_text,
+        ])
+        before = sum(not lookup for lookup, _ in calls)
+        reads = page.evaluate("reads.length")
+        upload.set_input_files(fixture)
+        expect(cloud.get_by_text("No printed passage to send.")).to_be_visible()
+        expect(cloud.get_by_role("button", name="Send to Cloud AI")).to_have_count(0)
+        assert page.evaluate("reads")[reads:] == ["page", "crop recovery"]
+        assert sum(not lookup for lookup, _ in calls) == before
+
+    # Empty response, exact repeat and wrapped ending without an independently located mark.
+    for suspect in ("", fields["handwritten_note"], "not only a thinker."):
+        page.evaluate("s=>{window.scanFixture=s;window.pageRecovery=[]}", dict(fields, underlined_passage=suspect))
+        upload.set_input_files(picture())
+        expect(cloud.get_by_text("No printed passage to send.")).to_be_visible()
+    # A sticky note without a marked line gives the page reader no crop to confirm.
+    plain = Image.new("RGB", image.size, "white")
+    pen = ImageDraw.Draw(plain)
+    pen.rectangle((40, 90, 490, 168), fill="yellow")
+    pen.text((50, 115), sticky, fill="black", font=font)
+    pen.text((left, top), sentence, fill="black", font=font)
+
+    def upload_image(photo):
+        data = io.BytesIO()
+        photo.save(data, "PNG")
+        upload.set_input_files(dict(name="page.png", mimeType="image/png", buffer=data.getvalue()))
+
+    page.evaluate("s=>{window.scanFixture=s;window.pageRecovery=[]}", dict(fields, underlined_passage=""))
+    upload_image(plain)
+    expect(cloud.get_by_text("No printed passage to send.")).to_be_visible()
+    assert page.evaluate("reads.at(-1)") == "page recovery"
+    # Even a horizontal arrow below letters needs a real underline to warrant a crop.
+    pen.line((left, baseline, right, baseline), fill="firebrick", width=2)
+    pen.line([(right-12, baseline-8), (right, baseline), (right-12, baseline+8)], fill="firebrick", width=2)
+    upload_image(plain)
+    expect(cloud.get_by_text("No printed passage to send.")).to_be_visible()
+    assert page.evaluate("reads.at(-1)") == "page recovery"
+
+    # Preserve a verified quotation when recovery fails, and merge corroborated
+    # quotations in page order without sending anything or duplicating the first.
+    first = dict(fields, handwritten_note=sticky, underlined_passage="First printed quote",
+                 underlined_passage_box=[410,120,490,640], additional_passages=[dict(text=sticky, box=[])])
+    page.evaluate("s=>{window.scanFixture=s;window.failRecovery=true}", first)
+    upload.set_input_files(picture(highlights=True))
+    expect(cloud.locator(".flight-passage")).to_have_text("First printed quote")
+    recovery_log = """Object.entries(localStorage).filter(([k])=>k.startsWith('commonplace.scan')).sort()
+      .at(-1)[1]"""
+    events = json.loads(page.evaluate(recovery_log))
+    assert next(e["recovery"] for e in events if "recovery" in e)["outcome"] == "failed"
+    page.evaluate("""()=>{window.failRecovery=false;window.pageRecovery=[
+      {text:'First printed quote',box:[410,120,490,640]},
+      {text:'Second printed quote',box:[80,120,160,640]},
+      {text:'Private paraphrase',box:[80,120,160,640]},
+      {text:'Second printed quote',box:[648,120,735,640]},{text:'Second printed quote',box:[]}];
+      window.scanFixture.handwritten_note_box=[80,120,160,640];}""")
+    upload.set_input_files(picture(highlights=True))
+    expect(cloud.locator(".flight-passage")).to_have_text("First printed quote\n\nSecond printed quote")
+    expect(page.locator(".flight-mark")).to_have_count(2)
+    sent = len(calls)
+    page.get_by_role("button", name="Select manually").click()
+    expect(page.locator(".manual-box.passage")).to_have_count(2)
+    assert len(calls) == sent
+
+    upload.set_input_files(picture(highlights=True))
+    expected = "First printed quote\n\nSecond printed quote"
+    expect(cloud.locator(".flight-passage")).to_have_text(expected)
+    cloud.get_by_role("button", name="Send to Cloud AI").click()
+    expect(page.get_by_text("Summary", exact=True)).to_be_visible()
+    assert calls[sent] == (False, {"underlined_passage": expected, "page_header": fields["page_header"]})
+
+    page.evaluate("window.pauseRecovery=true")
+    upload_button = page.get_by_role("button", name="Choose file").element_handle()
+    upload.set_input_files(fixture)
+    stop_reading(page, upload_button, "Choose file")
+
+
+def verify_browser_support(browser, dist):
+    def data(brand, platform="Windows", mobile=False):
+        return dict(brands=[dict(brand="Chromium", version="150"), dict(brand=brand, version="150")], mobile=mobile, platform=platform)
+
+    chrome = data("Google Chrome")
+    for name, path, agent, heading in [
+        ("Safari, Firefox or iOS", "/", None, "Open in Chrome"),
+        ("Android phone", "/", data("Google Chrome", "Android", True), "Open in Chrome"),
+        ("Android tablet", "/", data("Google Chrome", "Android"), "Open in Chrome"),
+        ("Edge", "/", data("Microsoft Edge"), "Open in Chrome"),
+        ("Desktop Chrome", "/", chrome, "Read an annotated page"),
+        ("Phone capture on iOS", "/capture", None, "Send a page photo"),
+    ]:
+        for width in (1100, 390):
+            context = browser.new_context(viewport=dict(width=width, height=900))
+            context.add_init_script("Object.defineProperty(Navigator.prototype, 'userAgentData', {get: () => (%s)})"
+                                    % (json.dumps(agent) if agent else "undefined"))
+
+            def respond(route):
+                url = urlparse(route.request.url)
+                if url.hostname != "localhost":
+                    return route.abort()
+                page_route = url.path in ("/", "/capture")
+                route.fulfill(path=str(dist / ("index.html" if page_route else url.path.lstrip("/"))))
+
+            context.route("**/*", respond)
+            page = context.new_page()
+            page.goto("http://localhost" + path)
+            expect(page.get_by_role("heading", level=1), name).to_have_text(heading)
+            scanner = int(heading == "Read an annotated page")
+            for control in ("Choose file", "Use phone camera", "Options"):
+                expect(page.get_by_role("button", name=control, exact=True)).to_have_count(scanner)
+            if heading == "Open in Chrome":
+                expect(page.get_by_text("works only in Google Chrome on a computer")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (name, width)
+            context.close()
 
 
 if __name__ == "__main__":
@@ -369,6 +721,8 @@ if __name__ == "__main__":
                       VITE_FIREBASE_APP_ID="1:123:web:dummy", VITE_RECAPTCHA_SITE_KEY="test", VITE_GOOGLE_BOOKS_API_KEY="test-key")
         subprocess.run(["node_modules/.bin/vite", "build", "--outDir", str(dist)], env={**os.environ, **config}, cwd=ROOT, check=True)
         browser = pw.chromium.launch(channel="chrome", headless=True)
+        verify_browser_support(browser, dist)
+        print("Browser support checks passed", flush=True)
         for width, motion in [(1100, "no-preference"), (390, "no-preference"), (390, "reduce")]:
             verify(browser, dist, width, motion)
             print(f"Manual selection checks passed at {width}px ({motion})", flush=True)

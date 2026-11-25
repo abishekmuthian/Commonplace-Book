@@ -23,6 +23,13 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
   padding: .5rem 0 1.25rem; border-bottom: 2px dashed var(--ink-rule); }
 header a { display: block; line-height: 0; border-radius: .3rem; }
 header img { display: block; width: clamp(200px, 40vw, 250px); height: auto; }
+.options-trigger { anchor-name: --scanner-options; display: grid; place-items: center; align-self: flex-start; flex: none; margin-inline-start: auto;
+  width: 44px; height: 44px; padding: 0; font-size: 1.6rem; line-height: 1; }
+.options-panel { position: absolute; position-anchor: --scanner-options; inset: auto; top: anchor(bottom); right: anchor(right); margin: .5rem 0 0;
+  box-sizing: border-box; width: min(26rem, calc(100% - 2rem)); padding: .75rem 1rem;
+  border: 2px solid var(--ink); border-radius: .4rem; background: var(--paper); color: var(--ink); }
+.options-panel details + details { border-top: 1px solid var(--pencil); margin-top: .5rem; padding-top: .5rem; }
+.options-panel p { margin: .5rem 0; }
 
 /* Indie Flower is thin, so it only sets large headings (the handwritten voice).
    Body text, labels and transcribed values stay in the plain sans-serif. */
@@ -47,6 +54,14 @@ input, textarea { font: inherit; color: var(--ink); background: var(--paper); bo
 input:focus-visible, textarea:focus-visible { border-color: var(--ink); }
 input { display: block; margin-top: .5rem; max-width: 100%; box-sizing: border-box; }
 input[type="file"] { border-style: dashed; border-color: var(--ink-rule); padding: .75rem; }
+.capture-controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .75rem; }
+.capture-controls input[hidden] { display: none; }
+.read-photo { margin-top: .75rem; }
+.camera-preview { margin-top: 1rem; }
+.camera-preview video { display: block; width: 100%; max-height: 60vh; object-fit: contain; margin-bottom: .75rem; }
+@media (max-width: 640px) {
+  .capture-controls { flex-direction: column; align-items: flex-start; }
+}
 label { font-weight: 600; }
 label input, label textarea { font-weight: 400; }
 [role="status"], .source { color: var(--ink-soft); }
@@ -65,6 +80,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
    Only transform and opacity animate. Yellow sits behind or under ink, never as text. */
 .flight { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(1rem, 3vw, 2rem); align-items: start; margin-top: 1.5rem;
   background: var(--paper); border: 1px solid var(--pencil); border-radius: .4rem; padding: clamp(1rem, 3vw, 2rem); }
+.flight-page { display: grid; justify-items: center; gap: .75rem; min-width: 0; }
 .flight-photo { position: relative; width: min(100%, calc(62vh * var(--ar, .75))); max-width: 100%; justify-self: center; border: 1px solid var(--pencil);
   border-radius: .3rem; background: var(--paper); overflow: hidden; contain: layout paint; }
 .flight-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -81,13 +97,13 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .flight-dest strong { display: block; font-size: 1rem; line-height: 1.25; }
 .flight-dest small { display: block; color: var(--ink-soft); font-size: .85rem; line-height: 1.3; }
 .flight-tray { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin-top: .75rem; min-height: 8.5rem; }
-.flight-dest.cloud .flight-tray { min-height: 10rem; }
+.flight-dest.cloud .flight-tray { flex-direction: column; min-height: 10rem; overflow-wrap: anywhere; }
 
 .flier { position: relative; transform-origin: 0 0; min-width: 0; max-width: 100%; }
 .flier.flying { z-index: 2; will-change: transform, opacity; }
 .flight-chip { display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; line-height: 1.3; padding: .3rem .55rem;
   background: var(--paper); border: 1px solid var(--ink); border-radius: .3rem; }
-.flight-chip.waiting { border-style: dashed; border-color: var(--ink-rule); color: var(--ink-soft); }
+.flight-passage { white-space: pre-wrap; }
 .flight-thumb { width: 2.2rem; height: auto; border: 1px solid var(--pencil); border-radius: .15rem; flex: none; }
 .flight-note { width: 100%; max-width: 20rem; }
 .flight-crop { display: block; width: 100%; height: auto; background: var(--paper); border: 1px solid var(--ink); border-radius: .2rem;
@@ -157,7 +173,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 /* Printed passages read as a highlighter swipe: yellow behind the print, never as text. */
 .manual-box.passage, .manual-box.passage:hover:not(:disabled) { border: 2px solid var(--ink); }
 .manual-box.passage::before { content: ""; position: absolute; inset: 0; background: var(--highlight); opacity: .6; mix-blend-mode: multiply; }
-.manual-box[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.manual-box[aria-pressed="true"] { z-index: 1; outline: 2px solid var(--ink); outline-offset: 1px; }
 .manual-box.draft { pointer-events: none; }
 .manual-chip { position: absolute; top: 0; left: 0; padding: 0 .3rem; font: 600 .7rem/1.4 var(--font-body);
   background: var(--paper); color: var(--ink); border: 1px solid var(--ink); pointer-events: none; }
@@ -172,6 +188,10 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
   .manual-handle { width: 16px; height: 16px; }
   .manual-handle::after { inset: -14px; }
 }
-.manual-box:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 6px var(--highlight); }
+.manual-box:focus-visible, .manual-box:hover:focus-visible:not(:disabled),
+.annotation-item:focus-visible, .annotation-item:hover:focus-visible:not(:disabled) { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 6px var(--highlight); }
 /* The list and editor grow as boxes are drawn. Scroll anchoring would then move the page under the pen. */
 html:has(.manual-selection) { overflow-anchor: none; }
+
+.phone-pairing img, .phone-photo { display: block; max-width: 100%; height: auto; margin: 1rem auto; }
+.phone-photo { max-height: 50vh; object-fit: contain; }
