@@ -134,8 +134,15 @@ def check_transfer(browser, dist):
 
     link = scan_code()
     assert link.startswith("https://localhost/capture#")
+    for width in (360, 390, 1100):
+        desktop.set_viewport_size(dict(width=width, height=900))
+        assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
     phone.goto(link)
     expect(phone.get_by_text("Desktop connected.", exact=True)).to_be_visible(timeout=20000)
+    for width in (360, 390, 1100):
+        phone.set_viewport_size(dict(width=width, height=900))
+        assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+    phone.set_viewport_size(dict(width=390, height=900))
     assert phone.evaluate("location.hash") == ""
     owner, room = urlparse(link).fragment.split(".")
     assert database(f"phoneRooms/{owner}/{room}", token="owner") == (200, None)

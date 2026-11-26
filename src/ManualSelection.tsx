@@ -336,7 +336,7 @@ export function ManualSelection(props: Props) {
           {passages.map(p => <option key={p.id} value={p.id}>Passage {number(p.id)} · {p.text.slice(0, 64) || "Box on photo"}</option>)}
         </select>
       </>}
-      <div className="review-actions">
+      <div className="actions">
         <button onClick={() => void read(selected.id, selected.region, selected.kind)} disabled={selected.status === "reading"}>Read again</button>
         <button onClick={() => remove(selected.id)}>Remove box</button>
       </div>

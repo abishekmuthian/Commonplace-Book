@@ -63,10 +63,12 @@ export function SavePage({ scan, matched, books, draft, setLabel, reading, omiss
         ? "Choose the saved version to replace." : "Replace this saved version?"}</p>
       {conflicts.map((version, index) => <div key={version.bookId}>
         <PageContents page={version.page} />
-        <button disabled={!ready} onClick={() => void submit(version)}>{conflicts.length === 1
-          ? "Replace saved page" : `Replace version ${index + 1}`}</button>
+        <div className="actions">
+          <button disabled={!ready} onClick={() => void submit(version)}>{conflicts.length === 1
+            ? "Replace saved page" : `Replace version ${index + 1}`}</button>
+          {index === conflicts.length - 1 && <button disabled={busy} onClick={() => setOutcome(undefined)}>Cancel replacement</button>}
+        </div>
       </div>)}
-      <button disabled={busy} onClick={() => setOutcome(undefined)}>Cancel replacement</button>
     </> : <button disabled={!ready || current?.saved} onClick={() => void submit()}>{busy ? "Saving…" : "Save page"}</button>}
     <p role="status">{current?.message}</p>
   </section>;

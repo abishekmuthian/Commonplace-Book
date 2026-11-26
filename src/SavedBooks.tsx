@@ -134,8 +134,10 @@ function LibraryShelf({ library }: { library: ReturnType<typeof useLibrary> }) {
       {changed && <p role="status">This page changed. Review the updated page before deleting it.</p>}
       <p>{target.page ? `Delete ${label}?` : `Delete ${label} and every saved page in this book, including pages hidden by search?`}</p>
       {target.page && <PageContents page={target.page} />}
-      <button ref={cancel} disabled={busy} onClick={() => { setMessage(""); closeConfirmation(); }}>Cancel</button>
-      <button disabled={busy} onClick={() => void confirm()}>{busy ? "Deleting…" : "Confirm deletion"}</button>
+      <div className="actions">
+        <button ref={cancel} disabled={busy} onClick={() => { setMessage(""); closeConfirmation(); }}>Cancel</button>
+        <button disabled={busy} onClick={() => void confirm()}>{busy ? "Deleting…" : "Confirm deletion"}</button>
+      </div>
     </div>}
     <p role="status">{message}</p>
     {library.error ? <p role="status">{library.error} <button onClick={library.retry}>Retry library</button></p>

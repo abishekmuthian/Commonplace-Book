@@ -8,6 +8,8 @@
   --ink-soft: #4a4a4a;   /* secondary text, ink tint that keeps 8.9:1 on white */
   --ink-rule: rgb(17 17 17 / .6); /* the logo's dashed outline: ink at 60% */
   --page: #fafafa;       /* very light page background, as the spec allows */
+  --control-gap: .75rem;
+  --label-gap: .5rem;
   --font-hand: "Indie Flower", "Segoe Print", "Bradley Hand", cursive;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -40,6 +42,7 @@ h2 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 1rem; }
 h3 { font-size: 1.75rem; line-height: 1.2; margin: 1.5rem 0 .5rem; }
 
 section { background: var(--paper); border: 1px solid var(--pencil); border-radius: .4rem; padding: clamp(1rem, 3vw, 2rem); margin-top: 1.5rem; }
+:is(section, .saved-books article) > :is(h2, h3):first-child { margin-block-start: 0; }
 section section { border-style: dashed; border-color: var(--ink-rule); }
 
 button { background: var(--ink); border: 2px solid var(--ink); color: var(--paper); border-radius: .4rem; font: 600 1rem/1.4 var(--font-body);
@@ -49,12 +52,13 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 6px var(--highlight); }
 
 summary { cursor: pointer; font-weight: 600; }
-code { overflow-wrap: anywhere; background: #f2f2f2; padding: .05em .3em; border-radius: .2rem; font-size: .9em; }
-input, textarea { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--pencil); border-radius: .3rem; padding: .45rem .6rem; }
-input:focus-visible, textarea:focus-visible { border-color: var(--ink); }
-input { display: block; margin-top: .5rem; max-width: 100%; box-sizing: border-box; }
+code { overflow-wrap: anywhere; background: var(--page); padding: .05em .3em; border-radius: .2rem; font-size: .9em; }
+input, textarea, select { display: block; max-width: 100%; box-sizing: border-box; margin-block-start: var(--label-gap); font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--pencil); border-radius: .3rem; padding: .45rem .6rem; }
+:is(input, textarea, select):focus-visible { border-color: var(--ink); }
 input[type="file"] { border-style: dashed; border-color: var(--ink-rule); padding: .75rem; }
-.capture-controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .75rem; }
+.actions, .capture-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
+.capture-controls { align-items: flex-end; }
+.capture-controls label { max-width: 100%; }
 .capture-controls input[hidden] { display: none; }
 .read-photo { margin-top: .75rem; }
 .camera-preview { margin-top: 1rem; }
@@ -133,7 +137,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .book-imprint p { margin: .25rem 0; }
 
 .page-area { margin: .75rem 0; padding: 0; border: 0; }
-.page-area button { margin: .25rem .4rem .25rem 0; }
+.page-area legend { margin-bottom: var(--label-gap); font-weight: 600; }
 
 .box-kinds { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
 .box-kinds legend, .review-editor legend { font-weight: 600; }
@@ -154,10 +158,9 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .include-mark { font-size: .85rem; font-weight: 400; }
 .review-editor { margin: 1.25rem 0; border: 1px solid var(--pencil); min-width: 0; }
 .review-editor label, .review-fields label { display: block; min-width: 0; }
-.review-editor select, .review-editor textarea, .review-fields input { display: block; width: 100%; box-sizing: border-box; margin: .25rem 0 .7rem; }
-.review-editor select, .save-page select { font: inherit; padding: .4rem; background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); }
-.review-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.review-actions button, .review-list .retry { font-size: .85rem; }
+.review-editor select, .review-editor textarea, .review-fields input { width: 100%; }
+.review-editor select, .review-editor textarea { margin-block-end: var(--control-gap); }
+.review-editor .actions button, .review-list .retry { font-size: .85rem; }
 .review-list .retry { margin: .3rem 0; padding: .3rem .8rem; }
 @media (max-width: 640px) {
   .review-layout, .review-fields { grid-template-columns: minmax(0,1fr); }
@@ -196,14 +199,13 @@ html:has(.manual-selection) { overflow-anchor: none; }
 .phone-pairing img, .phone-photo { display: block; max-width: 100%; height: auto; margin: 1rem auto; }
 .phone-photo { max-height: 50vh; object-fit: contain; }
 
-.save-page label { display: block; margin-bottom: .75rem; }
-.save-page select { display: block; max-width: 100%; margin-bottom: .75rem; }
-.save-page button + button { margin-inline-start: .5rem; }
-.saved-books article, .library-edition { padding-block: .75rem; border-top: 1px solid var(--pencil); overflow-wrap: anywhere; }
+.save-page label { display: block; }
+.save-page > select, .save-page > .review-fields, .save-page > label:has(input) { margin-block-end: var(--control-gap); }
+.saved-books article, .library-edition { padding-block: var(--control-gap); border-top: 1px solid var(--pencil); overflow-wrap: anywhere; }
+.library-edition > article:first-of-type { margin-block-start: var(--control-gap); }
 .library-book { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: start;
   background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); }
 .library-book .book-cover { width: 3.5rem; flex: none; }
 .library-book small { display: block; color: var(--ink-soft); font-weight: 400; }
 .saved-books input[type="search"] { width: 100%; }
 .library-confirm { margin-block: 1rem; padding: 0 1rem 1rem; border: 1px solid var(--ink); overflow-wrap: anywhere; }
-.library-confirm button { margin: .25rem .5rem .25rem 0; }

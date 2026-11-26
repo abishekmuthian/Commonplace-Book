@@ -748,7 +748,7 @@ def verify_browser_support(browser, dist):
         ("Desktop Chrome", "/", chrome, "Read an annotated page"),
         ("Phone capture on iOS", "/capture", None, "Send a page photo"),
     ]:
-        for width in (1100, 390):
+        for width in (1100, 390, 360):
             context = browser.new_context(viewport=dict(width=width, height=900))
             context.add_init_script("Object.defineProperty(Navigator.prototype, 'userAgentData', {get: () => (%s)})"
                                     % (json.dumps(agent) if agent else "undefined"))
@@ -782,7 +782,7 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(channel="chrome", headless=True)
         verify_browser_support(browser, dist)
         print("Browser support checks passed", flush=True)
-        for width, motion in [(1100, "no-preference"), (390, "no-preference"), (390, "reduce")]:
+        for width, motion in [(1100, "no-preference"), (390, "no-preference"), (390, "reduce"), (360, "no-preference")]:
             verify(browser, dist, width, motion)
             print(f"Manual selection checks passed at {width}px ({motion})", flush=True)
         browser.close()

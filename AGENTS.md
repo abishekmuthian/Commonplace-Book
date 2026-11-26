@@ -26,6 +26,8 @@ There is no mode picker before upload. The former Quick scan and Mixed annotatio
 
 The spec is applied in `src/style.css`. Reuse its CSS tokens rather than hard-coding values.
 
+For new or changed controls, follow the [layout and controls rules](brand/README.md#layout-and-controls). Reuse the shared action groups and field styles, and check wrapping, divider clearance and keyboard focus at the widths listed there.
+
 ### Palette: highlighter mono
 
 | Token | Name | Hex | Use |

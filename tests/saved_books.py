@@ -105,7 +105,19 @@ def check_library(pw, dist, database):
         save.click()
         replace = form.get_by_role("button", name="Replace saved page")
         expect(replace).to_be_visible()
-        form.get_by_role("button", name="Cancel replacement").click()
+        cancel_replace = form.get_by_role("button", name="Cancel replacement")
+        expected_gap = tab.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize) * .75")
+        for width in (1100, 390, 360):
+            tab.set_viewport_size(dict(width=width, height=900))
+            first, second = replace.bounding_box(), cancel_replace.bounding_box()
+            if width == 1100:
+                assert abs(first["y"] - second["y"]) < 1
+                assert second["x"] - first["x"] - first["width"] >= expected_gap - 1
+            else:
+                assert abs(second["x"] - first["x"]) < 1
+                assert second["y"] - first["y"] - first["height"] >= expected_gap - 1
+            assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        cancel_replace.click()
         expect(shelf.get_by_text("arrow note", exact=True)).to_be_visible()
         save.click()
         expect(replace).to_be_visible()
@@ -271,7 +283,7 @@ def check_library(pw, dist, database):
         initial_reads = tab.evaluate("reads.length")
         initial_calls = len(ai_calls)
         database(f"libraries/{uid}/books/{right}", "PATCH", {"publisher": "Shelf Press", "year": "1991"}, "owner")
-        for width in (390, 1100):
+        for width in (360, 390, 1100):
             tab.set_viewport_size(dict(width=width, height=900))
             for query in ("978-9354 421679", "ＳＨＥＬＦ  1991", "sEcOnD", "chapter marker", "sticky reminder",
                           "manual edited margin", "manual upper quote", "manual 12"):
@@ -289,6 +301,13 @@ def check_library(pw, dist, database):
             focus.focus()
             tab.keyboard.press("Enter")
             expect(shelf.get_by_role("heading")).to_have_text(["Saved books", "Page 21"])
+            focus.press("Tab")
+            delete_book = shelf.get_by_role("button", name="Delete book")
+            expect(delete_book).to_be_focused()
+            button = delete_book.bounding_box()
+            divider = shelf.get_by_role("article").first.bounding_box()
+            clearance = divider["y"] - button["y"] - button["height"]
+            assert clearance >= expected_gap - 1, (width, clearance, expected_gap)
             focus.click()
             search.fill("")
             expect(shelf.get_by_role("heading", name="Page 25")).to_be_visible()

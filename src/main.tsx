@@ -201,9 +201,11 @@ export default function App() {
         onClick={() => void run(pendingRead.input, pendingRead.area)}>{pendingRead.action}</button>}
       {widePhoto && <fieldset className="page-area" disabled={busy}>
         <legend>Read from this photo</legend>
-        <button onClick={() => void run(widePhoto, "left")}>Left page</button>
-        <button onClick={() => void run(widePhoto, "right")}>Right page</button>
-        <button onClick={() => void run(widePhoto, "whole")}>Whole photo</button>
+        <div className="actions">
+          <button onClick={() => void run(widePhoto, "left")}>Left page</button>
+          <button onClick={() => void run(widePhoto, "right")}>Right page</button>
+          <button onClick={() => void run(widePhoto, "whole")}>Whole photo</button>
+        </div>
       </fieldset>}
       <p role="status">{modelProgress || status}</p>
     </section>

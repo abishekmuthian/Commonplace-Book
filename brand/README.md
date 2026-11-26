@@ -77,6 +77,17 @@ Place **Save page** directly below **Book details** in both scan views. Explain 
 
 Place the labelled **Search saved books** field above the titles. Show matching page numbers beneath a book when its page text matches. Place **Delete page** beside the saved transcription and **Delete book** inside the expanded book. Use an inline confirmation naming the target, with initial focus on **Cancel**. The book confirmation includes pages hidden by search.
 
+## Layout and controls
+
+Apply these rules to every new or updated screen, including confirmations, empty states and retries. Reuse the shared styles in [src/style.css](../src/style.css).
+
+- Group related buttons in the shared `.actions` layout. Its `--control-gap` (`0.75rem`) applies between buttons and between rows when they wrap.
+- Leave at least one `--control-gap` between an action button and an adjacent horizontal divider. Measure from the button edge to the divider. For example, the first saved page’s top border must clear **Delete book** and its keyboard focus ring.
+- Use `--label-gap` (`0.5rem`) between a stacked field label and its input, textarea or select. Use the shared field styles for body type, paper fill, pencil border, rounded corners and the ink-and-highlighter focus ring.
+- Let panel padding provide the space above an opening heading. Subsequent headings can use a top margin to separate them from preceding content.
+
+When reviewing a UI change, open the affected states at 1100, 390 and 360 px. Use long labels or content to exercise wrapping, then tab through the visible controls. Check that focus rings clear nearby rules and controls and that the page fits without horizontal scrolling.
+
 ## Typography
 
 The wordmark is set in **Indie Flower (Regular 400)**, a free Google Font under the SIL Open Font License. In the logo files it is converted to outlines, so the font doesn't need to be installed. "Commonplace" and "Book" sit on two lines, left-aligned, with a highlighter-yellow underline under "Book". Use a plain sans-serif for body text.
