@@ -38,7 +38,7 @@ The dashed outline is ink at 60% opacity. Never use the yellow as a text colour,
 
 ## Motion
 
-The app has one animation, in `src/HybridFlight.tsx`. It retells the logo's idea with the reader's own page: the handwritten note lifts out of the photo and stays on this device, and the printed passage travels to Cloud AI as text.
+The app has one animation, in `src/HybridFlight.tsx`. It retells the logo's idea with the reader's own page: the handwritten note lifts out of the photo and is read on this device, and the printed passage travels to Cloud AI as text.
 
 - **Truthful order.** The photo goes to the device first and a highlighter band sweeps it while the model reads. When the result arrives, the real handwriting is cut from the photo, leaves a dashed outline behind (like the logo) and settles in "On this device". The passage is marked with a highlighter swipe. The Cloud AI box previews the eligible printed text and running header. The passage flies when the reader selects **Send to Cloud AI**. If sending fails, the preview offers a retry.
 - **Real crops, with a fallback.** The on-device model returns one box per handwritten note and one for each separately marked quotation. Each note with a usable crop lifts into the device tray. A note with a missing or implausible box appears there as transcribed text.
@@ -70,6 +70,12 @@ Place **Cloud AI** and **Book details** below the editor as soon as manual selec
 | Reader has sent the selection | Disable duplicate sends. Show passage notes or the enrichment error with its retry action. | After enrichment succeeds, show lookup progress, then the edition, no-match message or error. |
 
 Editing the selection clears the previous confirmation and book result. Update the preview and let the reader send the revised text explicitly.
+
+### Saved pages and books
+
+Place **Save page** directly below **Book details** in both scan views. Explain the Firebase save beside the button. Use the existing section headings, form labels and focus styles. **Saved books** sits below the scanner. A title and available cover open the book’s pages in place. Use body type for passages and annotations, with the existing highlighter rule beside each transcription. Saving and browsing use static controls.
+
+Place the labelled **Search saved books** field above the titles. Show matching page numbers beneath a book when its page text matches. Place **Delete page** beside the saved transcription and **Delete book** inside the expanded book. Use an inline confirmation naming the target, with initial focus on **Cancel**. The book confirmation includes pages hidden by search.
 
 ## Typography
 

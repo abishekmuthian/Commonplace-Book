@@ -1,6 +1,5 @@
-import { getAuth, signInAnonymously } from "firebase/auth";
-import { child, get, getDatabase, onDisconnect, onValue, ref, remove, serverTimestamp, set } from "firebase/database";
-import { configureFirebase } from "./firebase";
+import { child, get, onDisconnect, onValue, ref, remove, serverTimestamp, set } from "firebase/database";
+import { currentReader, readerDatabase } from "./firebase-session";
 
 const lifetime = 5 * 60_000;
 const networkHelp = "Could not connect directly. Use the same Wi-Fi on both devices, check local network permissions, and try a fresh code.";
@@ -85,13 +84,10 @@ export function pair(options: Pairing) {
     if (phone && !/^[A-Za-z0-9_-]{1,128}\.[a-f0-9]{32}$/.test(options.invite!)) return end("Open a fresh QR code on your desktop, then scan it with your phone.");
     const url = import.meta.env.VITE_FIREBASE_DATABASE_URL;
     if (!url) return end("Phone pairing needs a Firebase Realtime Database URL. See the README setup steps.");
-    const app = configureFirebase();
-    const auth = getAuth(app);
-    await auth.authStateReady();
-    const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+    const user = await currentReader();
     signal.throwIfAborted();
     const [owner, id] = options.invite?.split(".") ?? [user.uid, crypto.randomUUID().replaceAll("-", "")];
-    const room = ref(getDatabase(app, url), `phoneRooms/${owner}/${id}`);
+    const room = ref(readerDatabase(), `phoneRooms/${owner}/${id}`);
     const pc = peer = new RTCPeerConnection({ iceServers: [] });
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed" || pc.connectionState === "disconnected") end(networkHelp);

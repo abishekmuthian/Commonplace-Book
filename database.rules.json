@@ -27,6 +27,93 @@
           }
         }
       }
+    },
+    "libraries": {
+      "$uid": {
+        "books": {
+          ".read": "auth != null && auth.uid === $uid",
+          "$book": {
+            ".write": "auth != null && auth.uid === $uid && (newData.exists() || !newData.parent().parent().child('pages').hasChild($book))",
+            ".validate": "newData.hasChild('title')",
+            "title": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "author": {
+              ".validate": "newData.isString()"
+            },
+            "publisher": {
+              ".validate": "newData.isString()"
+            },
+            "year": {
+              ".validate": "newData.isString()"
+            },
+            "isbn": {
+              ".validate": "newData.isString() && newData.val().matches(/^97[89][0-9]{10}$/)"
+            },
+            "covers": {
+              ".validate": "newData.hasChildren()",
+              "$index": {
+                ".validate": "newData.hasChildren(['url','source']) && $index.matches(/^[0-3]$/)",
+                "url": {
+                  ".validate": "newData.isString() && newData.val().matches(/^https:\\/\\/(www\\.orientblackswan\\.com|books\\.google\\.com|covers\\.openlibrary\\.org)\\/.+/)"
+                },
+                "source": {
+                  ".validate": "newData.val() === 'publisher' || newData.val() === 'google_books_search' || newData.val() === 'google_books' || newData.val() === 'open_library'"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "pages": {
+          "$book": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && !newData.exists() && !newData.parent().parent().child('books').hasChild($book)",
+            "$page": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['label','header','items','revision']) && newData.parent().parent().parent().child('books').hasChild($book) && newData.child('revision').val() === (data.exists() ? data.child('revision').val() + 1 : 1)",
+              "revision": {
+                ".validate": "newData.isNumber()"
+              },
+              "label": {
+                ".validate": "newData.isString() && newData.val().length > 0"
+              },
+              "header": {
+                ".validate": "newData.isString()"
+              },
+              "items": {
+                ".validate": "newData.hasChild('0')",
+                "$index": {
+                  ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.hasChildren(['id','kind','text'])",
+                  "id": {
+                    ".validate": "newData.isString() && newData.val().length > 0"
+                  },
+                  "kind": {
+                    ".validate": "newData.val() === 'note' || newData.val() === 'sticky' || newData.val() === 'tab' || newData.val() === 'passage'"
+                  },
+                  "text": {
+                    ".validate": "newData.isString() && newData.val().length > 0"
+                  },
+                  "passageId": {
+                    ".validate": "newData.isString() && newData.val().length > 0"
+                  },
+                  "$other": {
+                    ".validate": false
+                  }
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

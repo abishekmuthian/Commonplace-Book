@@ -4,7 +4,7 @@ import type { PassageText } from "./ai/prompts";
 import type { CoverSearch } from "./ai/book-covers";
 
 const prefix = "commonplace.scan.v1.";
-type Stage = "photo" | "extraction" | "manual" | "box_read" | "cloud" | "book_lookup" | "book_cover";
+type Stage = "photo" | "extraction" | "manual" | "box_read" | "cloud" | "book_lookup" | "book_cover" | "page_save";
 type Outcome = "started" | "succeeded" | "failed" | "skipped";
 type Metadata = {
   area?: PageArea;
@@ -32,7 +32,7 @@ type Metadata = {
   coverSource?: CoverSource;
   imageWidth?: number;
   imageHeight?: number;
-  reason?: "aborted" | "awaiting_page_selection" | "awaiting_model_activation" | "local_model_unavailable" | "unreadable_response" | "incomplete_response" | "matched" | "no_match" | "missing_sources" | "empty_response" | "request_error" | "unreadable_notes" | "incomplete_notes" | "no_candidates" | "placeholder";
+  reason?: "aborted" | "awaiting_page_selection" | "awaiting_model_activation" | "local_model_unavailable" | "unreadable_response" | "incomplete_response" | "matched" | "no_match" | "missing_sources" | "empty_response" | "request_error" | "unreadable_notes" | "incomplete_notes" | "no_candidates" | "placeholder" | "permission_denied" | "replacement_required";
 };
 type Entry = Metadata & { browserError?: string; status?: number; time: string; stage: Stage; outcome: Outcome; code?: string };
 const recent = new Map<string, Entry[]>();
@@ -64,7 +64,7 @@ export function record(key: string, stage: Stage, outcome: Outcome, error?: unkn
   const entries = recent.get(key);
   if (!entries) return;
   const raw = error && typeof error === "object" && "code" in error ? error.code : undefined;
-  const code = typeof raw === "string" && /^(ai|app|appCheck)\/[a-z-]{1,64}$/.test(raw)
+  const code = typeof raw === "string" && /^(ai|app|appCheck|auth)\/[a-z-]{1,64}$/.test(raw)
     ? raw : undefined;
   const data = error && typeof error === "object" && "customErrorData" in error ? error.customErrorData : undefined;
   const status = data && typeof data === "object" && "status" in data ? data.status : undefined;

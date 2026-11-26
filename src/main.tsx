@@ -1,6 +1,10 @@
 import { Fragment, lazy, Suspense, useRef, useState } from "react";
 import { extractEntry, initDeviceModel, preparePhoto, type PageArea } from "./ai/hybrid";
 import { ExtractionResponseError } from "./ai/prompts";
+import { SavePage } from "./SavePage";
+import { SavedBooks } from "./SavedBooks";
+import { useLibrary, type Edition } from "./library";
+import { BookDetails } from "./BookDetails";
 import { ManualSelection } from "./ManualSelection";
 import { boxesFromAuto } from "./ai/annotations";
 import { findEdgeTabs, type TabCandidate } from "./ai/page-tabs";
@@ -18,6 +22,9 @@ function chromeSetupMessage(error: unknown) {
 }
 
 export default function App() {
+  const library = useLibrary();
+  const [edition, setEdition] = useState<Edition>();
+  const [label, setLabel] = useState("");
   const modelPreparation = useRef<Promise<void>>(undefined);
   const [modelProgress, setModelProgress] = useState("");
   const [pendingRead, setPendingRead] = useState<{ input: CapturedPhoto; area?: PageArea }>();
@@ -64,6 +71,7 @@ export default function App() {
     let stage: "photo" | "model" | "extraction" = "photo";
     setBusy(true);
     setPendingRead(undefined);
+    setEdition(undefined);
     setResult(undefined);
     setManual(false);
     setCloud("idle");
@@ -113,11 +121,12 @@ export default function App() {
         });
         if (!entry.passage) record(scan, "cloud", "skipped");
         // Edge tabs are found locally from the same downscaled photo, for manual selection to pre-draw.
+        setLabel(entry.pageNumber);
         setResult({ ...entry, scan, tabs: findEdgeTabs(photo.canvas) });
       } finally {
         photo.bitmap.close();
       }
-      setStatus(source === "phone" ? "Page read on this desktop." : "Page read. Your photo and handwriting stayed on this device.");
+      setStatus(source === "phone" ? "Page read on this desktop." : "Page read. Chrome transcribed your photo on this device.");
     } catch (error) {
       const cancelled = error instanceof DOMException && error.name === "AbortError";
       const needsActivation = stage === "model" && input.source === "file" &&
@@ -145,6 +154,8 @@ export default function App() {
   const readingPhone = localRead?.source === "phone";
   const stopReading = () => localRead?.controller.abort();
   const unlinked = result?.notes.filter(note => !result.links.has(note.id)) ?? [];
+  const passages = result?.passages.filter(p => !p.needsReview) ?? [];
+  const held = result?.passages.flatMap((p, i) => p.needsReview ? [i + 1] : []) ?? [];
   return <main>
     <header>
       <a href="/" aria-label="Commonplace Book home"><img src="/logo-with-name.svg" alt="Commonplace Book" width="250" height="104"/></a>
@@ -201,7 +212,7 @@ export default function App() {
     {manual && result && preview && lastPage.current && <ManualSelection key={result.scan} scan={result.scan}
       file={lastPage.current.file} area={lastPage.current.area} photoUrl={preview.url}
       arrows={result.arrows} width={preview.width} height={preview.height}
-      boxes={boxesFromAuto(result, result.tabs)} header={result.header} pageNumber={result.pageNumber} />}
+      boxes={boxesFromAuto(result, result.tabs)} header={result.header} pageNumber={label} setPageNumber={setLabel} books={library.books} />}
     {result && !manual && <section><h2>Transcription</h2><p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p>
       <dl>
         {result.passages.map((p, i) => {
@@ -217,9 +228,15 @@ export default function App() {
           {unlinked.map(note => <li key={note.id}>{note.text}</li>)}
         </ul></dd></>}
         <dt>Running header</dt><dd>{result.header || "—"}</dd>
-        <dt>Page number</dt><dd>{result.pageNumber || "—"}</dd>
+        <dt>Page number</dt><dd>{label || "—"}</dd>
       </dl>
-      {sendAttempt > 0 && <CloudEnrichment key={sendAttempt} scan={result.scan} passage={result.passage} header={result.header} onCloud={setCloud} />}
+      {sendAttempt > 0 ? <CloudEnrichment onEdition={setEdition} key={sendAttempt} scan={result.scan} passage={result.passage} header={result.header} onCloud={setCloud} />
+        : <BookDetails message="Send the printed passage to Cloud AI for book lookup, or enter a title below." />}
+      <SavePage scan={result.scan} books={library.books} matched={edition} draft={{ label, header: result.header, items: [
+        ...passages.map(({ id, text }) => ({ id, text, kind: "passage" as const })),
+        ...result.notes.map(({ id, text }) => ({ id, text, kind: "note" as const, passageId: result.links.get(id) })),
+      ] }} setLabel={setLabel} omissions={held.length ? "Held passages excluded from this save: " + held.join(", ") + "." : undefined} />
     </section>}
+    <SavedBooks library={library} />
   </main>;
 }

@@ -2,7 +2,7 @@
 
 # Commonplace Book
 
-Read a photographed book page and its marginalia in desktop Chrome. This first milestone exercises the private extraction path through Firebase AI Logic. The transcription lasts until the next scan or page reload. Other browsers, including those on phones and tablets, show a notice to open the website in Chrome on a computer. The phone camera page at `/capture` works in mobile browsers.
+Read a photographed book page and its marginalia in desktop Chrome. This first milestone exercises the private extraction path through Firebase AI Logic. Unsaved scans last until the next scan or page reload. Readers can save transcribed pages to their private Firebase library. Other browsers, including those on phones and tablets, show a notice to open the website in Chrome on a computer. The phone camera page at `/capture` works in mobile browsers.
 
 ## Run the extraction check
 
@@ -26,11 +26,28 @@ If camera access is denied on the phone, allow it in the site's permissions or u
 
 For any of these inputs, a photo wider than it is tall prompts you to choose **Left page**, **Right page**, or **Whole photo**. For a centered spread, read one half at a time. Each new scan replaces the previous transcription. Select **Stop reading** to cancel a local read, or **Select manually** to correct a completed selection.
 
-## Set up phone pairing
+## Save a page and reopen a book
+
+After a scan, **Save page** appears beneath **Book details**. Use the identified edition, choose a saved book, or enter a title and optional author. Check the page number and click **Save page**. Wait for **Saved** before closing the tab. Pages with the same full title and author appear under one book, even when lookups return different ISBNs. If the author is missing from a scan, you can choose the book from the saved list. Saving an existing page number asks you to review the stored page before replacing it. If older entries contain multiple copies of that page, choose the copy to replace.
+
+Saving sends the running header, page number, transcribed passages, annotations and their links to your Firebase library. Photos and crops stay on your device. In manual selection all readable boxes are included, even when their Cloud AI checkboxes are unticked. **Send to Cloud AI** sends only the selected printed text and running header to Gemini.
+
+After quitting and reopening Chrome, return to the same site in the same profile. Firebase restores your anonymous account automatically. Under **Saved books**, select a title or its cover to see saved pages in page-number order, with their passages and annotations. Clearing site data or closing an Incognito session loses access to its anonymous library. Another device, profile or site origin has its own library.
+
+### Search and delete saved pages
+
+Use **Search saved books** to find a title, author, publisher, year or ISBN, or words from a saved page number, running header, passage or annotation. Book-detail matches open to all pages. Page-text matches list the matching page numbers and open to those pages. You can combine an author’s surname with a word from a handwritten note. All words must match the same book and, for page text, the same page. ISBNs accept spaces and hyphens. Clear the search to return to the full shelf. The browser searches your saved Firebase data without calling AI.
+
+Open a book and choose **Delete page** to remove one saved copy. The book stays on the shelf even after its last page is deleted. **Delete book** removes the grouped book and all its pages, including pages hidden by search. Both actions ask for confirmation. If another tab edits a page while you’re confirming its deletion, review the updated text and confirm again.
+
+If Firebase denies a save, keep the scan tab open. Check that the deployed rules for the configured database include the owner-only library permissions below. Once the rules are in place, click **Save page** again. If the book list still shows an error, click **Retry library**. In **Settings → Download log**, a `page_save` event with outcome `succeeded` confirms that Firebase acknowledged the write.
+
+## Set up phone pairing and saved books
 
 1. In the desktop app’s Firebase project, enable **Authentication → Sign-in method → Anonymous**. Create a **Realtime Database** instance in **Locked mode**. Copy its full HTTPS instance URL from the **Data** tab into `VITE_FIREBASE_DATABASE_URL` in `.env.local`.
-2. Deploy the pairing rules with `firebase deploy --only database --project YOUR_PROJECT_ID`. The supplied rules grant access under `phoneRooms`. If the database also serves another app, merge its existing rules and check that parent paths restrict room access before deploying.
-3. Serve the phone’s `/capture` page over HTTPS using either a local tunnel or a web host. Both browsers use the same Firebase project. On a hosted HTTPS site, the QR uses the desktop site’s origin by default. On localhost, it defaults to `https://commonplacebook.link`. Set `VITE_PHONE_CAPTURE_ORIGIN` to override either default. Vite reads these values when the dev server starts or the production bundle is built.
+2. Deploy the database rules before the web bundle with `firebase deploy --only database --project YOUR_PROJECT_ID`. The supplied rules protect pairing under `phoneRooms` and restrict books and pages under `libraries` to their owner. If the database also serves another app, merge its existing rules and check that parent paths restrict access to rooms and libraries before deploying.
+3. For projects using Identity Platform, turn off automatic anonymous-account cleanup so readers retain access to their libraries. Accounts already scheduled for deletion remain scheduled. [Firebase anonymous account cleanup](https://firebase.google.com/docs/auth/web/anonymous-auth#automatic-clean-up)
+4. Serve the phone’s `/capture` page over HTTPS using either a local tunnel or a web host. Both browsers use the same Firebase project. On a hosted HTTPS site, the QR uses the desktop site’s origin by default. On localhost, it defaults to `https://commonplacebook.link`. Set `VITE_PHONE_CAPTURE_ORIGIN` to override either default. Vite reads these values when the dev server starts or the production bundle is built.
 
 ### Test with a phone through ngrok
 
@@ -43,7 +60,7 @@ For any of these inputs, a photo wider than it is tall prompts you to choose **L
 
 An unused QR code expires after five minutes. One phone can claim it and send successive pages while both tabs remain open and connected. Closing or reloading either tab ends the session. Scan a fresh code to reconnect. Firebase exchanges the WebRTC connection details, then the desktop removes the room. Page images travel over the encrypted direct connection. Chrome reads each page on the desktop. You can then choose **Send to Cloud AI** on the desktop. Guest Wi-Fi, office networks, VPNs, or local-network permissions can block direct connections. If pairing times out, allow local network access, connect both devices to a Wi-Fi network that allows devices to communicate, and select **Create fresh code**.
 
-To check pairing locally, install the Firebase CLI, Java, desktop Chrome, Playwright for Python, Pillow, pyzbar and the system zbar library. Run `firebase emulators:exec --only auth,database --project demo-phone "python tests/phone_capture.py"`. The test decodes the displayed QR and uses separate Chrome sessions with real WebRTC and local Firebase emulators. For a hardware check, repeat with iPhone Safari and Android Chrome, including a wide spread, a second page, camera permission denial and disconnection.
+To check pairing locally, install the Firebase CLI, Java, desktop Chrome, Playwright for Python, Pillow, pyzbar and the system zbar library. Run `firebase emulators:exec --only auth,database --project demo-phone "python tests/phone_capture.py"`. The test also covers owner-only library rules, page replacement, search across grouped editions and annotations, and deletion from filtered results. It also checks that saved books reopen after quitting Chrome. It decodes the displayed QR and uses separate Chrome sessions with real WebRTC and local Firebase emulators. For a hardware check, repeat with iPhone Safari and Android Chrome, including a wide spread, a second page, camera permission denial and disconnection.
 
 ## Linked notes and marked passages
 
@@ -63,6 +80,6 @@ The Cloud AI box previews eligible printed quotations in reading order and the r
 
 **Cloud AI** and **Book details** appear below the editor when you open manual selection. **Send to Cloud AI** starts disabled because the automatically drawn boxes start unticked. Tick **Include for Cloud AI** beside a printed passage, or draw a new printed passage box, which starts ticked.
 
-Once the selected passages have been read, check the preview. It shows the selected print in top-to-bottom order and the running header. Choose **Send to Cloud AI** to get passage notes. **Book details** then shows the lookup progress and result. Editing the selection requires a fresh send. Note links stay on the device, and boxes last until the next scan or reload.
+Once the selected passages have been read, check the preview. It shows the selected print in top-to-bottom order and the running header. Choose **Send to Cloud AI** to get passage notes. **Book details** then shows the lookup progress and result. Editing the selection requires a fresh send. Saving preserves the current text and passage links. The editable boxes last until the next scan or reload.
 
 With desktop Chrome, Pillow and Playwright for Python installed, run `python tests/manual_selection.py` for the offline browser regression checks of automatic selection, cancelling a read from a file upload, and manual box drawing with a mouse, touch and keyboard. The checks also simulate other browsers and phones to check the notice, and that `/capture` still opens without it. The script builds a temporary bundle with dummy Firebase configuration and intercepts network requests.

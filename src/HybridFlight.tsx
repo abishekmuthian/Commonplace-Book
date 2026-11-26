@@ -144,7 +144,7 @@ export function HybridFlight({ previewUrl, width, height, result, cloud, retry, 
             ? <Flier key={index} from={at(region)} delay={lift} duration={1000} tilt={-6} className="flight-note">
                 <Crop bitmap={crop} />
               </Flier>
-            : <Fade key={index} delay={lift} className="flight-slip"><b>Handwritten note · stays here</b><span className="flight-text">{text}</span></Fade>)}
+            : <Fade key={index} delay={lift} className="flight-slip"><b>Handwritten note · read on device</b><span className="flight-text">{text}</span></Fade>)}
         </div>
       </div>
 

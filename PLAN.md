@@ -90,6 +90,8 @@ console.log(await s.prompt([{
 
 On 20 Nov 2026, the user confirmed a successful transcription in the localhost app using Firebase AI Logic in `ONLY_ON_DEVICE` mode.
 
+On 26 Nov 2026, the owner-only library rules were deployed to the configured Realtime Database and the project owner disabled automatic anonymous-account cleanup. The scan log recorded a successful `page_save`, and the reader confirmed that **Saved books** showed the book after quitting and reopening Chrome. Later that day, the whole-book deletion rules were released to the production database and the active rules were verified against `database.rules.json`.
+
 **Not yet verified:**
 
 - a DevTools Network inspection during a scan to verify image and note privacy;
@@ -120,27 +122,27 @@ From https://firebase.google.com/docs/ai-logic/hybrid/web/get-started
 2. **Crop:** crop UI; the app resizes to 768 px on the long side itself, so the user sees what the model sees.
 3. **Extract (on-device):** `ONLY_ON_DEVICE`, image + prompt + schema → `handwritten_note`, `underlined_passage`, `page_header`, `page_number`. User can correct fields before saving.
 4. **Enrich (cloud):** `PREFER_IN_CLOUD`, text only (passage + header) → book/author guess, themes, tags, one-line summary. Skipped or forced to `ONLY_ON_DEVICE` when "keep fully private" is on.
-5. **Save** to the local library.
+5. **Save page** writes book details and page transcriptions to the reader’s anonymous Firebase library on explicit request.
 
 ### Screens
 - Implemented: browsers other than desktop Chrome get a notice to open the website in Chrome on a computer. `/capture` stays available to phones.
 - Onboarding: model availability check, flag instructions, download progress.
 - Page capture with a file picker, phone pairing and page-area selection. The phone’s `/capture` page supports a live camera preview and file selection.
 - Entry review: extracted fields, edit, privacy switch, transparency panel.
-- Library: grouped by book and tag, full-text search.
+- **Saved books** lists titles and available covers. Opening a book shows its pages in number order with their passages and annotations. Search matches book details and saved page text, including annotations. Readers can delete an individual page or a whole book. Tag grouping is planned.
 - Entry detail.
 
 ### Privacy rules (must hold everywhere)
 - Desktop Chrome processes photos and handwriting with `ONLY_ON_DEVICE`. Paired phones deliver photos directly over WebRTC.
 - If the on-device model is unavailable, stop and explain. Never auto-send the image to the cloud.
 - Passage enrichment sends the eligible printed passage and header as text. Firebase pairing exchanges connection details.
-- Notes and images are stored only in the browser (IndexedDB), never in Firestore.
+- Photos and crops stay on the device. **Save page** explicitly stores transcribed notes and passages in the reader’s UID-protected Realtime Database library.
 
 ## 6. Stack and structure
 
 - Vite + React + TypeScript.
-- Firebase AI Logic and App Check support extraction and enrichment. Phone pairing uses Anonymous Auth and Realtime Database for signalling. Firebase Hosting is one option for serving the HTTPS capture page.
-- Local data: IndexedDB via Dexie; MiniSearch for search.
+- Firebase AI Logic and App Check support extraction and enrichment. The library and phone pairing share Anonymous Auth and Realtime Database. Firebase Hosting is one option for serving the HTTPS capture page.
+- The browser searches the reader’s Realtime Database library. Opening a book loads its pages. An active search loads pages across the shelf.
 - App Check: reCAPTCHA provider on the hosted domain; debug provider on localhost, with the token in an untracked `.env.local`.
 
 ```
@@ -148,11 +150,12 @@ src/
   firebase.ts          app, App Check, auth initialisation
   ai/hybrid.ts         the only module that calls firebase/ai
   ai/prompts.ts        prompts and schemas
-  db/                  Dexie schema, entry repository, search index
+  library.ts           Realtime Database reads, saves, search matching and deletion
   features/onboarding/
   features/capture/    import and crop
   features/entry/      review, detail, transparency panel
-  features/library/
+  SavePage.tsx         save form and page replacement confirmation
+  SavedBooks.tsx       searchable bookshelf, page contents and deletion confirmations
 ```
 
 `src/ai/hybrid.ts` exposes:
@@ -168,7 +171,7 @@ src/
 | Days | Work |
 |---|---|
 | 1 | Firebase project, AI Logic setup, App Check. Repeat the structured extraction through the Firebase SDK on localhost, then on a Firebase Hosting deploy. Test messy and margin-note pages. **Stop and rethink if the SDK path or the hosted origin fails.** |
-| 2–5 | Import, crop, extraction, enrichment, transparency panel, local storage. |
+| 2–5 | Import, crop, extraction, enrichment, transparency panel, page storage in Realtime Database. |
 | 6–8 | Library, search, onboarding, error states. |
 | 9–11 | Design polish, offline behaviour, hosted deploy hardening. |
 | 12–13 | README, Apache 2.0 licence, Devpost description, demo video. |

@@ -15,6 +15,7 @@ from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 from pyzbar.pyzbar import decode
 
+from saved_books import check_library
 from manual_selection import ROOT, STUB, picture, stop_reading
 
 NAMESPACE = "demo-phone-default-rtdb"
@@ -57,6 +58,25 @@ def check_rules():
     assert database(path, token=other_token)[0] == 401
     assert database(path + "/phone", "PUT", phone, phone_token)[0] == 200
     assert database(path + "/phone", "PUT", other, other_token)[0] == 401
+    books = f"libraries/{desktop}/books"
+    pages = f"libraries/{desktop}/pages/book"
+    payload = {"label": "21", "header": "", "items": [{"id": "1", "kind": "note", "text": "test note"}], "revision": 1}
+    assert database(books + "/book", "PUT", {"title": "A book"}, host_token)[0] == 200
+    assert database(pages + "/page", "PUT", payload, host_token)[0] == 200
+    for token in [None, phone_token, other_token]:
+        assert database(books, token=token)[0] == 401
+        assert database(pages, token=token)[0] == 401
+        assert database(pages + "/another", "PUT", payload, token)[0] == 401
+    assert database(pages + "/page", "PUT", payload, host_token)[0] == 401
+    assert database(pages + "/another", "PUT", {**payload, "photo": "image"}, host_token)[0] == 401
+    assert database(pages + "/page", "PUT", {**payload, "revision": 2}, host_token)[0] == 200
+    delete_book = {"books/book": None, "pages/book": None}
+    for token in [None, other_token]:
+        assert database(pages + "/page", "DELETE", token=token)[0] == 401
+        assert database(f"libraries/{desktop}", "PATCH", delete_book, token)[0] == 401
+    assert database(books + "/book", "DELETE", token=host_token)[0] == 401
+    assert database(pages, "DELETE", token=host_token)[0] == 401
+    assert database(f"libraries/{desktop}", "PATCH", delete_book, host_token)[0] == 200
     assert database(path + "/offer", token=phone_token) == (200, "offer")
     assert database(path + "/answer", "PUT", "answer", other_token)[0] == 401
     assert database(path + "/answer", "PUT", "answer", phone_token)[0] == 200
@@ -193,6 +213,8 @@ if __name__ == "__main__":
         subprocess.run(["node_modules/.bin/vite", "build", "--outDir", str(dist)],
                        env={**os.environ, **config}, cwd=ROOT, check=True)
         browser = pw.chromium.launch(channel="chrome", args=["--allow-loopback-in-peer-connection", "--use-fake-device-for-media-stream"])
+        check_library(pw, dist, database)
+        print("Saved books and browser restart checks passed", flush=True)
         check_transfer(browser, dist)
         browser.close()
     print("Two-browser QR capture passed")

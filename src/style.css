@@ -155,7 +155,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .review-editor { margin: 1.25rem 0; border: 1px solid var(--pencil); min-width: 0; }
 .review-editor label, .review-fields label { display: block; min-width: 0; }
 .review-editor select, .review-editor textarea, .review-fields input { display: block; width: 100%; box-sizing: border-box; margin: .25rem 0 .7rem; }
-.review-editor select { font: inherit; padding: .4rem; background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); }
+.review-editor select, .save-page select { font: inherit; padding: .4rem; background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); }
 .review-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .review-actions button, .review-list .retry { font-size: .85rem; }
 .review-list .retry { margin: .3rem 0; padding: .3rem .8rem; }
@@ -195,3 +195,15 @@ html:has(.manual-selection) { overflow-anchor: none; }
 
 .phone-pairing img, .phone-photo { display: block; max-width: 100%; height: auto; margin: 1rem auto; }
 .phone-photo { max-height: 50vh; object-fit: contain; }
+
+.save-page label { display: block; margin-bottom: .75rem; }
+.save-page select { display: block; max-width: 100%; margin-bottom: .75rem; }
+.save-page button + button { margin-inline-start: .5rem; }
+.saved-books article, .library-edition { padding-block: .75rem; border-top: 1px solid var(--pencil); overflow-wrap: anywhere; }
+.library-book { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: start;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); }
+.library-book .book-cover { width: 3.5rem; flex: none; }
+.library-book small { display: block; color: var(--ink-soft); font-weight: 400; }
+.saved-books input[type="search"] { width: 100%; }
+.library-confirm { margin-block: 1rem; padding: 0 1rem 1rem; border: 1px solid var(--ink); overflow-wrap: anywhere; }
+.library-confirm button { margin: .25rem .5rem .25rem 0; }

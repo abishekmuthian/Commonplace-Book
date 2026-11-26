@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { boxKinds, countBoxes, matchPassages, kindLabels, type BoxKind, type PageBox } from "./ai/annotations";
 import { decodePage, readBox, type PageArea } from "./ai/hybrid";
 import { ExtractionResponseError, type Region, type PageArrow } from "./ai/prompts";
+import { SavePage } from "./SavePage";
+import type { Books, Edition } from "./library";
 import { BookDetails } from "./BookDetails";
 import { CloudEnrichment } from "./CloudEnrichment";
 import { record } from "./diagnostics";
@@ -15,7 +17,7 @@ import { record } from "./diagnostics";
 type Props = {
   scan: string; file: File; area?: PageArea; photoUrl: string;
   arrows: PageArrow[]; width: number; height: number;
-  boxes: PageBox[]; header: string; pageNumber: string;
+  boxes: PageBox[]; header: string; pageNumber: string; setPageNumber: (label: string) => void; books: Books;
 };
 type Corner = "nw" | "ne" | "sw" | "se";
 type Drag = {
@@ -47,7 +49,7 @@ export function ManualSelection(props: Props) {
   const [included, setIncluded] = useState(() => new Set<string>());
   const [draft, setDraft] = useState<Region>();
   const [header, setHeader] = useState(props.header);
-  const [pageNumber, setPageNumber] = useState(props.pageNumber);
+  const [edition, setEdition] = useState<Edition>();
   const [confirmed, setConfirmed] = useState<{ passage: string; header: string }>();
   const surface = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag>(undefined);
@@ -249,6 +251,8 @@ export function ManualSelection(props: Props) {
 
   const status = (b: PageBox) => b.status === "reading" ? "Reading on this device…" : b.status === "failed" ? "Couldn't read this box." : "";
 
+  const ready = ordered.filter(box => box.status === "ready" && box.text.trim());
+  const failed = ordered.flatMap((box, i) => box.status === "failed" ? [i + 1] : []);
   return <section className="annotation-review manual-selection">
     <h2>Manual selection</h2>
     <fieldset className="box-kinds">
@@ -328,7 +332,6 @@ export function ManualSelection(props: Props) {
     </fieldset>}
     <div className="review-fields">
       <label>Printed running header<input value={header} onChange={e => { setHeader(e.target.value); setConfirmed(undefined); }} /></label>
-      <label>Page number<input value={pageNumber} onChange={e => { setPageNumber(e.target.value); setConfirmed(undefined); }} /></label>
     </div>
     <section className="send-preview" aria-label="Cloud AI">
       <h3>Cloud AI</h3>
@@ -345,7 +348,14 @@ export function ManualSelection(props: Props) {
         setConfirmed({ passage, header: header.trim() });
       }}>Send to Cloud AI</button>
     </section>
-    {confirmed ? <CloudEnrichment scan={props.scan} {...confirmed} />
+    {confirmed ? <CloudEnrichment onEdition={setEdition} scan={props.scan} {...confirmed} />
       : <BookDetails message="Send the selected printed text to Cloud AI to look up the book." />}
+    <SavePage scan={props.scan} books={props.books} matched={edition} reading={reading > 0} setLabel={label => {
+      props.setPageNumber(label);
+      setConfirmed(undefined);
+    }} omissions={failed.length ? "Unread boxes excluded from this save: " + failed.join(", ") + "." : undefined}
+      draft={{ label: props.pageNumber, header, items: ready.map(({ id, text, kind, linkedPassage }) => ({
+        id, text, kind, passageId: linkedPassage === undefined ? links.get(id) : linkedPassage ?? undefined,
+      })) }} />
   </section>;
 }

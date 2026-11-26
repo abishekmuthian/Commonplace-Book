@@ -6,9 +6,11 @@ import { BookDetails } from "./BookDetails";
 import { PassageNotesError } from "./ai/prompts";
 import { record } from "./diagnostics";
 
-type Props = { scan: string; passage: string; header: string; onCloud?: (state: CloudState) => void };
+import type { Edition } from "./library";
 
-export function CloudEnrichment({ scan, passage, header, onCloud }: Props) {
+type Props = { onEdition: (book?: Edition) => void; scan: string; passage: string; header: string; onCloud?: (state: CloudState) => void };
+
+export function CloudEnrichment({ scan, passage, header, onCloud, onEdition }: Props) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof enrichPassage>>>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -40,7 +42,7 @@ export function CloudEnrichment({ scan, passage, header, onCloud }: Props) {
         setAttempt(value => value + 1);
       }}>Retry Cloud AI</button>}
     </section>
-    {result ? <BookDetails scan={scan} passage={passage} header={header} title={result.title} author={result.author} />
+    {result ? <BookDetails onEdition={onEdition} scan={scan} passage={passage} header={header} title={result.title} author={result.author} />
       : <BookDetails message={error ? "Retry Cloud AI to look up the book." : "Book lookup starts after the passage notes are ready."} />}
   </>;
 }

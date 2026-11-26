@@ -269,6 +269,10 @@ def verify(browser, dist, width, motion):
     header = cloud.locator(".flight-chip").bounding_box()
     assert send.bounding_box()["y"] >= header["y"] + header["height"] - 1
     assert not calls and not books_queries
+    save = page.get_by_role("region", name="Save page", exact=True)
+    expect(page.get_by_role("region", name="Book details")).to_be_visible()
+    expect(save.get_by_label("Page number")).to_have_value("12")
+    save.get_by_label("Book title").fill("My chosen book")
     select_manually.focus()
     page.keyboard.press("Tab")
     expect(send).to_be_focused()
@@ -279,6 +283,10 @@ def verify(browser, dist, width, motion):
       .flatMap(k=>JSON.parse(localStorage[k])).some(e=>e.stage==='book_cover' && e.outcome==='succeeded')""")
     covers = page.evaluate("""Object.keys(localStorage).filter(k=>k.startsWith('commonplace.scan'))
       .flatMap(k=>JSON.parse(localStorage[k])).filter(e=>e.stage==='book_cover')""")
+    expect(save.get_by_label("Book title")).to_have_value("My chosen book")
+    expect(save.get_by_label("Book", exact=True)).to_have_value("manual")
+    save.get_by_label("Book", exact=True).select_option("matched")
+    expect(save.get_by_role("button", name="Save page")).to_be_enabled()
     assert [lookup for lookup, _ in calls] == [False, True]
     assert calls[0][1] == {"underlined_passage": "Auto printed passage", "page_header": "Printed header"}
     # One title query finds the book; the edition carrying the ISBN beats lookalikes and other editions.
@@ -295,6 +303,7 @@ def verify(browser, dist, width, motion):
     manual_cloud = manual.get_by_role("region", name="Cloud AI", exact=True)
     manual_send = manual_cloud.get_by_role("button", name="Send to Cloud AI", exact=True)
     book_details = manual.get_by_role("region", name="Book details", exact=True)
+    expect(manual.get_by_role("region", name="Save page", exact=True)).to_be_visible()
     expect(manual_cloud.get_by_role("heading", name="Cloud AI", exact=True)).to_be_visible()
     expect(manual_send).to_be_visible()
     expect(book_details.get_by_role("heading", name="Book details")).to_be_visible()
@@ -717,7 +726,7 @@ def verify_browser_support(browser, dist):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         dist = Path(tmp) / "dist"
-        config = dict(VITE_FIREBASE_API_KEY="test", VITE_FIREBASE_PROJECT_ID="demo-test",
+        config = dict(VITE_FIREBASE_API_KEY="test", VITE_FIREBASE_PROJECT_ID="demo-test", VITE_FIREBASE_DATABASE_URL="",
                       VITE_FIREBASE_APP_ID="1:123:web:dummy", VITE_RECAPTCHA_SITE_KEY="test", VITE_GOOGLE_BOOKS_API_KEY="test-key")
         subprocess.run(["node_modules/.bin/vite", "build", "--outDir", str(dist)], env={**os.environ, **config}, cwd=ROOT, check=True)
         browser = pw.chromium.launch(channel="chrome", headless=True)
