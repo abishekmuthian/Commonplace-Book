@@ -11,7 +11,7 @@ export function PageContents({ page }: { page: SavedPage }) {
     {passages.map((passage, i) => <Fragment key={passage.id}>
       <dt>Passage {i + 1}</dt><dd>{passage.text}</dd>
       {page.items.filter(item => item.passageId === passage.id).map(note =>
-        <Fragment key={note.id}><dt>{kindLabels[note.kind]}</dt><dd>{note.text}</dd></Fragment>)}
+        <Fragment key={note.id}><dt>{kindLabels[note.kind]}</dt><dd>{note.text || "Unlabeled"}</dd></Fragment>)}
     </Fragment>)}
     {other.map(note => <Fragment key={note.id}><dt>{kindLabels[note.kind]} · unlinked</dt><dd>{note.text}</dd></Fragment>)}
   </dl>;

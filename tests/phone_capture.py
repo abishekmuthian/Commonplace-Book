@@ -70,6 +70,14 @@ def check_rules():
     assert database(pages + "/page", "PUT", payload, host_token)[0] == 401
     assert database(pages + "/another", "PUT", {**payload, "photo": "image"}, host_token)[0] == 401
     assert database(pages + "/page", "PUT", {**payload, "revision": 2}, host_token)[0] == 200
+    for kind in ("tab", "sticky", "note", "passage"):
+        for linked in (False, True):
+            item = {"kind": kind, "id": "marker", "text": ""}
+            if linked:
+                item["passageId"] = "quote"
+            items = [{"kind": "passage", "id": "quote", "text": "Printed text"}, item]
+            expected = 200 if linked and kind in ("tab", "sticky") else 401
+            assert database(f"{pages}/{kind}-{linked}", "PUT", {**payload, "items": items}, host_token)[0] == expected
     delete_book = {"books/book": None, "pages/book": None}
     for token in [None, other_token]:
         assert database(pages + "/page", "DELETE", token=token)[0] == 401

@@ -89,7 +89,7 @@
               "items": {
                 ".validate": "newData.hasChild('0')",
                 "$index": {
-                  ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.hasChildren(['id','kind','text'])",
+                  ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.hasChildren(['id','kind','text']) && (newData.child('text').val() !== '' || ((newData.child('kind').val() === 'sticky' || newData.child('kind').val() === 'tab') && newData.hasChild('passageId')))",
                   "id": {
                     ".validate": "newData.isString() && newData.val().length > 0"
                   },
@@ -97,7 +97,7 @@
                     ".validate": "newData.val() === 'note' || newData.val() === 'sticky' || newData.val() === 'tab' || newData.val() === 'passage'"
                   },
                   "text": {
-                    ".validate": "newData.isString() && newData.val().length > 0"
+                    ".validate": "newData.isString()"
                   },
                   "passageId": {
                     ".validate": "newData.isString() && newData.val().length > 0"

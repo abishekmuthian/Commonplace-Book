@@ -78,9 +78,12 @@ export function ManualSelection(props: Props) {
   const selected = boxes.find(b => b.id === selectedId);
   const reading = boxes.filter(b => b.status === "reading").length;
   const passages = ordered.filter(b => b.kind === "passage");
-  const links = matchPassages(ordered.filter(b => b.kind === "note"), passages, props.arrows, props.width, props.height);
-  function linkLabel(note: PageBox) {
-    const target = note.linkedPassage === undefined ? links.get(note.id) : note.linkedPassage;
+  const links = matchPassages(ordered.filter(b => b.kind !== "passage"), passages, props.arrows, props.width, props.height);
+  function linkedPassageId(box: PageBox) {
+    return box.linkedPassage === undefined ? links.get(box.id) : box.linkedPassage ?? undefined;
+  }
+  function linkLabel(box: PageBox) {
+    const target = linkedPassageId(box);
     return target ? `Passage ${number(target)}` : "Unlinked";
   }
   const chosen = passages.filter(b => included.has(b.id));
@@ -251,7 +254,15 @@ export function ManualSelection(props: Props) {
 
   const status = (b: PageBox) => b.status === "reading" ? "Reading on this device…" : b.status === "failed" ? "Couldn't read this box." : "";
 
-  const ready = ordered.filter(box => box.status === "ready" && box.text.trim());
+  const savedPassages = new Set(passages.filter(b => b.status === "ready" && b.text.trim()).map(b => b.id));
+  const items = ordered.flatMap(box => {
+    if (box.status !== "ready") return [];
+    const passageId = linkedPassageId(box);
+    const linkedMarker = (box.kind === "sticky" || box.kind === "tab") && passageId && savedPassages.has(passageId);
+    const text = box.text.trim() ? box.text : "";
+    if (!text && !linkedMarker) return [];
+    return [{ id: box.id, kind: box.kind, text, passageId }];
+  });
   const failed = ordered.flatMap((box, i) => box.status === "failed" ? [i + 1] : []);
   return <section className="annotation-review manual-selection">
     <h2>Manual selection</h2>
@@ -287,7 +298,7 @@ export function ManualSelection(props: Props) {
               <button className="annotation-item" aria-pressed={b.id === selectedId} onClick={() => setSelectedId(b.id)}>
                 <strong>{number(b.id)} · {kindLabels[b.kind]}</strong>
                 {(b.text || status(b)) && <span>{status(b) || b.text}</span>}
-                {b.kind === "note" && <span>{linkLabel(b)}</span>}
+                {b.kind !== "passage" && <span>{linkLabel(b)}</span>}
               </button>
               {b.status === "failed" && <button className="retry" onClick={() => void read(b.id, b.region, b.kind)}>Retry reading</button>}
               {b.kind === "passage" && <label className="include-mark"><input type="checkbox"
@@ -313,7 +324,7 @@ export function ManualSelection(props: Props) {
       <label>{selected.kind === "passage" ? "Printed text" : selected.kind === "note" ? "Note text" : "Visible label"}
         <textarea rows={3} value={selected.text} disabled={selected.status === "reading"}
           onChange={e => { patch(selected.id, { text: e.target.value, status: "ready" }); setConfirmed(undefined); }} /></label>
-      {selected.kind === "note" && <><label htmlFor="passage-link">Linked passage</label>
+      {selected.kind !== "passage" && <><label htmlFor="passage-link">Linked passage</label>
         <select id="passage-link" value={selected.linkedPassage === null ? "unlinked" : selected.linkedPassage ?? "auto"}
           onChange={e => {
             const value = e.target.value;
@@ -354,8 +365,6 @@ export function ManualSelection(props: Props) {
       props.setPageNumber(label);
       setConfirmed(undefined);
     }} omissions={failed.length ? "Unread boxes excluded from this save: " + failed.join(", ") + "." : undefined}
-      draft={{ label: props.pageNumber, header, items: ready.map(({ id, text, kind, linkedPassage }) => ({
-        id, text, kind, passageId: linkedPassage === undefined ? links.get(id) : linkedPassage ?? undefined,
-      })) }} />
+      draft={{ label: props.pageNumber, header, items }} />
   </section>;
 }

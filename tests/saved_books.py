@@ -89,10 +89,16 @@ def check_library(pw, dist, database):
         tab.locator(".annotation-item").filter(has_text="arrow note").click()
         tab.get_by_label("Note text").fill("Edited margin")
         tab.get_by_label("Linked passage", exact=True).select_option(label="Unlinked")
-        for kind, text in [("Sticky note", "Sticky reminder"), ("Page tab", "Chapter marker")]:
+        link = tab.get_by_label("Linked passage", exact=True)
+        for kind, text, quote in [
+            ("Sticky note", "Sticky reminder", "Upper quote"), ("Page tab", "Chapter marker", "Lower quote"),
+            ("Sticky note", "", "Lower quote"), ("Page tab", "", "Upper quote"), ("Page tab", "", None),
+        ]:
             tab.get_by_role("radio", name=kind, exact=True).check()
             tab.get_by_role("button", name=f"Add {kind.lower()} box").click()
             tab.get_by_label("Visible label").fill(text)
+            target = link.get_by_role("option", name=quote).get_attribute("value") if quote else "unlinked"
+            link.select_option(target)
         assert tab.get_by_role("checkbox", checked=True).count() == 0
         book = form.get_by_label("Book", exact=True)
         book.select_option(label="Manual book")
@@ -124,8 +130,11 @@ def check_library(pw, dist, database):
         updated = database(path, token="owner")[1]
         assert updated["revision"] == 3
         assert {i["text"] for i in updated["items"] if i["kind"] == "passage"} == {"Upper quote", "Lower quote"}
-        assert {(i["kind"], i["text"]) for i in updated["items"] if i["kind"] in ("sticky", "tab")} == {
-            ("sticky", "Sticky reminder"), ("tab", "Chapter marker")}
+        quotes = {i["id"]: i["text"] for i in updated["items"] if i["kind"] == "passage"}
+        markers = [i for i in updated["items"] if i["kind"] in ("sticky", "tab")]
+        assert [(i["kind"], i["text"], quotes[i["passageId"]]) for i in markers] == [
+            ("sticky", "Sticky reminder", "Upper quote"), ("tab", "Chapter marker", "Lower quote"),
+            ("sticky", "", "Lower quote"), ("tab", "", "Upper quote")]
         assert "passageId" not in next(i for i in updated["items"] if i["text"] == "Edited margin")
         assert not ai_calls
 
@@ -181,6 +190,20 @@ def check_library(pw, dist, database):
         shelf.get_by_role("button", name="Manual book").click()
         expect(shelf.get_by_role("heading")).to_have_text(["Saved books", "Page iv", "Page 2", "Page 12"])
         expect(shelf.get_by_text("Edited margin", exact=True)).to_have_count(3)
+        saved = shelf.locator("article").filter(has=tab.get_by_role("heading", name="Page 12", exact=True))
+        labels = saved.locator("dt").all_text_contents()
+        values = saved.locator("dd").all_text_contents()
+        passage = None
+        reopened = []
+        for label, value in zip(labels, values, strict=True):
+            if label.startswith("Passage "):
+                passage = value
+            elif label in ("Sticky note", "Page tab"):
+                reopened.append((passage, label, value))
+        assert sorted(reopened) == sorted([
+            ("Upper quote", "Sticky note", "Sticky reminder"), ("Upper quote", "Page tab", "Unlabeled"),
+            ("Lower quote", "Page tab", "Chapter marker"), ("Lower quote", "Sticky note", "Unlabeled"),
+        ]), reopened
         assert tab.evaluate("reads.length") == 0 and len(ai_calls) == 4
         assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
         # Recreate the old two-ISBN shelf, including two different saved versions of page 21.

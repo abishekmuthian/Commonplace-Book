@@ -494,6 +494,22 @@ def verify(browser, dist, width, motion):
     selector.select_option("auto")
     expect(items.filter(has_text="edited margin")).to_contain_text("Passage")
     selector.select_option(lower)
+    marker_boxes = []
+    for kind, margin, target in [("sticky", "upper margin", upper), ("tab", "lower margin", lower)]:
+        items.filter(has_text=margin).click()
+        manual.get_by_label("Box type").select_option(kind)
+        expect(manual.get_by_label("Visible label")).to_be_enabled()
+        marker = items.filter(has=page.locator("strong", has_text="Sticky note" if kind == "sticky" else "Page tab"))
+        marker_boxes.append(marker)
+        target_number = manual.locator(f'.manual-box[data-box="{target}"] .manual-chip').inner_text()
+        expect(selector.locator("option:checked")).to_have_text(f"Automatic · Passage {target_number}")
+        before, cloud_before = reads(), len(calls)
+        selector.select_option("unlinked")
+        expect(marker).to_contain_text("Unlinked")
+        selector.select_option(lower)
+        expect(marker).to_contain_text("Passage")
+        expect(manual.get_by_role("checkbox", checked=True)).to_have_count(0)
+        assert reads() == before and len(calls) == cloud_before
     items.filter(has_text="Lower quote").click()
     focused_passage = manual.locator(".manual-box[aria-pressed=true]")
     focused_passage.focus()
@@ -503,11 +519,18 @@ def verify(browser, dist, width, motion):
     expect(focused_passage.locator(".manual-chip")).not_to_have_text(old_number)
     items.filter(has_text="edited margin").click()
     expect(selector).to_have_value(lower)
+    for marker in marker_boxes:
+        marker.click()
+        expect(selector).to_have_value(lower)
     # Removing a chosen target leaves an explicit unlink, even when a closer passage exists.
     manual.locator(f'.manual-box[data-box="{lower}"]').focus()
     page.keyboard.press("Delete")
     items.filter(has_text="edited margin").click()
     expect(selector).to_have_value("unlinked")
+    for marker in marker_boxes:
+        marker.click()
+        expect(selector).to_have_value("unlinked")
+    items.filter(has_text="edited margin").click()
     # The retained arrow can acquire a newly drawn target while in automatic mode.
     selector.select_option("auto")
     expect(items.filter(has_text="edited margin")).to_contain_text("Unlinked")
@@ -523,6 +546,12 @@ def verify(browser, dist, width, motion):
     manual.get_by_label("Box type").select_option("sticky")
     items.filter(has_text="edited margin").click()
     expect(selector).to_have_value("unlinked")
+    items.filter(has_text="Upper quote").click()
+    manual.get_by_role("button", name="Remove box").click()
+    items.filter(has=page.locator("strong", has_text="Page tab")).click()
+    expect(selector.get_by_role("option")).to_have_text(["Automatic · Unlinked", "Unlinked"])
+    expect(manual_send).to_be_visible()
+    expect(manual_send).to_be_disabled()
     assert not errors, errors
     if width == 1100:
         fixture["arrows"].append(dict(tail=[230, 312], head=[240, 360]))

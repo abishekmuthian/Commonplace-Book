@@ -55,7 +55,7 @@ When the reader draws their own boxes, the photo becomes a drawing surface besid
 - Printed passage boxes have a solid ink outline and highlighter yellow behind the print (multiply blend), like a highlighter swipe. The yellow is never text.
 - The selected box gets a solid ink outline and square white corner handles with ink borders. Focus uses the standard ink-and-highlighter ring.
 - Each box carries a small number chip in ink on white, using the body font. The same number appears in the list.
-- Show a note’s linked passage using the existing box number and body font. Use the standard labelled select for corrections.
+- For handwritten notes, sticky notes and page tabs, show the linked passage’s box number or **Unlinked** in the list. Use the standard **Linked passage** select for corrections.
 - Nothing animates. Boxes follow the pointer directly.
 
 #### Cloud controls in manual selection

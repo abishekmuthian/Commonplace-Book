@@ -122,7 +122,7 @@ From https://firebase.google.com/docs/ai-logic/hybrid/web/get-started
 2. **Crop:** crop UI; the app resizes to 768 px on the long side itself, so the user sees what the model sees.
 3. **Extract (on-device):** `ONLY_ON_DEVICE`, image + prompt + schema → `handwritten_note`, `underlined_passage`, `page_header`, `page_number`. User can correct fields before saving.
 4. **Enrich (cloud):** `PREFER_IN_CLOUD`, text only (passage + header) → book/author guess, themes, tags, one-line summary. Skipped or forced to `ONLY_ON_DEVICE` when "keep fully private" is on.
-5. **Save page** writes book details and page transcriptions to the reader’s anonymous Firebase library on explicit request.
+5. In **Select manually**, the reader can link a handwritten note, sticky note or page tab to a printed quotation. **Save page** stores book details, page transcriptions and passage links in the reader’s anonymous Firebase library. A blank sticky note or tab can bookmark a saved quotation.
 
 ### Screens
 - Implemented: browsers other than desktop Chrome get a notice to open the website in Chrome on a computer. `/capture` stays available to phones.
