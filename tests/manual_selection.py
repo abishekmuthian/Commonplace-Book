@@ -74,6 +74,10 @@ window.reads=[]; window.LanguageModel={availability:async()=>'available',create:
     const words=JSON.stringify(messages);
     if(opts.responseConstraint.properties.handwritten_note){
       window.reads.push('page');
+      if (window.failPageQuota) {
+        window.failPageQuota = false;
+        throw new DOMException('Page exceeds model capacity', 'QuotaExceededError');
+      }
       if (window.pausePageRead) {
         window.pausePageRead = false;
         window.pageReadPaused = true;
@@ -116,7 +120,7 @@ def stop_reading(page, original_button, name):
     page.wait_for_function("window.pageReadPaused")
     assert original_button.text_content().strip() == "Stop reading"
     stop.click()
-    expect(page.get_by_text("Reading stopped. Choose another page or photo.")).to_be_visible()
+    expect(page.get_by_text("Reading stopped. Retry reading this page or choose another photo.")).to_be_visible()
     expect(stop).to_have_count(0)
     expect(page.get_by_role("heading", name="Transcription")).to_have_count(0)
     expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
@@ -136,9 +140,24 @@ def verify_upload_cancellation(page):
     page.evaluate("window.pausePageRead = true")
     button("Left page").click()
     stop_reading(page, upload, "Choose file")
-    file_input.set_input_files(picture())
+    retry = button("Retry reading")
+    page.evaluate("window.failPageQuota = true")
+    retry.click()
+    expect(page.get_by_text("Chrome could not finish reading this page.", exact=False)).to_be_visible()
+    retry.click()
     expect(page.get_by_role("heading", name="Transcription")).to_be_visible()
-    assert page.evaluate("reads") == before + ["page", "page"]
+    expect(retry).to_have_count(0)
+    expect(page.locator(".flight-photo img")).to_have_attribute("width", "250")
+    expect(page.locator(".flight-photo img")).to_have_attribute("height", "400")
+    scans = page.evaluate("""() => Object.keys(localStorage).filter(k => k.startsWith('commonplace.scan.v1.'))
+        .sort().slice(-3).map(k => JSON.parse(localStorage[k]).filter(e => e.stage === 'extraction'))""")
+    assert [events[0]["area"] for events in scans] == ["left"] * 3
+    assert [events[-1]["outcome"] for events in scans] == ["failed", "failed", "succeeded"]
+    assert scans[1][-1]["browserError"] == "QuotaExceededError"
+    file_input.set_input_files(picture())
+    expect(page.locator(".flight-photo img")).to_have_attribute("width", "400")
+    expect(page.get_by_role("heading", name="Transcription")).to_be_visible()
+    assert page.evaluate("reads") == before + ["page"] * 4
 
 
 def verify(browser, dist, width, motion):
@@ -551,7 +570,9 @@ def verify(browser, dist, width, motion):
         assert [call for call in calls if not call[0] and call[1]["underlined_passage"] == note] == []
         verify_recovery(page, calls)
     page.evaluate("window.scanFixture = undefined")
+    cloud_calls = len(calls)
     verify_upload_cancellation(page)
+    assert len(calls) == cloud_calls
     assert not errors, errors
     context.close()
 

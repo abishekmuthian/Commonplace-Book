@@ -24,7 +24,7 @@ Choose how to get the page photo. Chrome prepares the local model the first time
 
 If camera access is denied on the phone, allow it in the site's permissions or use **Choose photo** on the phone.
 
-For any of these inputs, a photo wider than it is tall prompts you to choose **Left page**, **Right page**, or **Whole photo**. For a centered spread, read one half at a time. Each new scan replaces the previous transcription. Select **Stop reading** to cancel a local read, or **Select manually** to correct a completed selection.
+For any of these inputs, a photo wider than it is tall prompts you to choose **Left page**, **Right page**, or **Whole photo**. For a centered spread, read one half at a time. Each new scan replaces the previous transcription. Select **Stop reading** to cancel a local read. After a stopped or failed read, **Retry reading** scans the same photo and page area again. Select **Select manually** to correct a completed selection.
 
 ## Save a page and reopen a book
 

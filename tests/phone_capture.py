@@ -149,7 +149,8 @@ def check_transfer(browser, dist):
     big = io.BytesIO()
     Image.effect_noise((1500, 1800), 80).save(big, "PNG")
     assert len(big.getvalue()) > 1024 * 1024
-    choose.set_input_files(dict(name="page.png", mimeType="image/png", buffer=big.getvalue()))
+    large_photo = dict(name="page.png", mimeType="image/png", buffer=big.getvalue())
+    choose.set_input_files(large_photo)
     expect(send).to_be_disabled()
     desktop.evaluate("window.pausePageRead = true")
     desktop.get_by_role("button", name="Left page").click()
@@ -157,6 +158,18 @@ def check_transfer(browser, dist):
     stop_reading(desktop, phone_camera, "Use phone camera")
     expect(send).to_be_enabled()
     assert desktop.evaluate("reads.filter(kind => kind === 'page').length") == 1
+    phone.get_by_role("button", name="Disconnect").click()
+    fresh = desktop.get_by_role("button", name="Create fresh code")
+    expect(fresh).to_be_visible()
+    desktop.get_by_role("button", name="Retry reading").click()
+    expect(desktop.get_by_text("Page read on this desktop.")).to_be_visible()
+    expect(desktop.get_by_role("button", name="Retry reading")).to_have_count(0)
+    assert desktop.evaluate("reads.filter(kind => kind === 'page').length") == 2
+
+    fresh.click()
+    phone.goto(scan_code())
+    expect(phone.get_by_text("Desktop connected.", exact=True)).to_be_visible(timeout=20000)
+    choose.set_input_files(large_photo)
     send.click()
     expect(desktop.get_by_text("Page read on this desktop.")).to_be_visible()
     expect(phone.get_by_text("Desktop received your photo.")).to_be_visible()
@@ -177,9 +190,8 @@ def check_transfer(browser, dist):
     send.click()
     expect(desktop.get_by_role("button", name="Create fresh code")).to_be_visible()
     expect(desktop.get_by_text("private note", exact=True).last).to_be_visible()
-    assert desktop.evaluate("reads.filter(kind => kind === 'page').length") == 2
+    assert desktop.evaluate("reads.filter(kind => kind === 'page').length") == 3
     # A phone claims the invitation but cannot establish a route to the desktop.
-    fresh = desktop.get_by_role("button", name="Create fresh code")
     desktop.clock.install()
     fresh.click()
     blocked = page(390)
@@ -195,7 +207,7 @@ def check_transfer(browser, dist):
     expect(phone.get_by_text("Desktop connected.", exact=True)).to_be_visible(timeout=20000)
     phone.get_by_role("button", name="Disconnect").click()
     expect(fresh).to_be_visible()
-    assert desktop.evaluate("reads.filter(kind => kind === 'page').length") == 2
+    assert desktop.evaluate("reads.filter(kind => kind === 'page').length") == 3
     assert not errors, errors
     desktop.context.close()
     phone.context.close()

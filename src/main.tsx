@@ -27,7 +27,9 @@ export default function App() {
   const [label, setLabel] = useState("");
   const modelPreparation = useRef<Promise<void>>(undefined);
   const [modelProgress, setModelProgress] = useState("");
-  const [pendingRead, setPendingRead] = useState<{ input: CapturedPhoto; area?: PageArea }>();
+  const [pendingRead, setPendingRead] = useState<{
+    input: CapturedPhoto; area?: PageArea; action: "Read photo" | "Retry reading";
+  }>();
   const [pairing, setPairing] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -138,12 +140,14 @@ export default function App() {
       setPreview(undefined);
       if (needsActivation) {
         // Opening the file picker can consume the activation needed for a first-time download.
-        setPendingRead({ input, area });
+        setPendingRead({ input, area, action: "Read photo" });
         setStatus("Select Read photo to start the local model download and scan.");
       } else if (stage === "model") setStatus(chromeSetupMessage(error));
-      else if (cancelled) setStatus("Reading stopped. Choose another page or photo.");
-      else if (stage === "extraction" && !(error instanceof ExtractionResponseError)) {
-        setStatus("Chrome could not finish reading this page. Try one page or a closer crop with fewer annotations.");
+      else if (stage === "extraction") {
+        setPendingRead({ input, area, action: "Retry reading" });
+        if (cancelled) setStatus("Reading stopped. Retry reading this page or choose another photo.");
+        else if (error instanceof ExtractionResponseError) setStatus(error.message + " You can also retry this page.");
+        else setStatus("Chrome could not finish reading this page. Retry reading or choose a closer crop.");
       } else setStatus(error instanceof Error ? error.message : "Chrome could not complete this step.");
     } finally {
       setLocalRead(undefined);
@@ -194,7 +198,7 @@ export default function App() {
           onPhoto={file => void run({ file, source: "phone" })} onClose={() => setPairing(false)} />
       </Suspense>}
       {pendingRead && <button className="read-photo" disabled={busy || receiving}
-        onClick={() => void run(pendingRead.input, pendingRead.area)}>Read photo</button>}
+        onClick={() => void run(pendingRead.input, pendingRead.area)}>{pendingRead.action}</button>}
       {widePhoto && <fieldset className="page-area" disabled={busy}>
         <legend>Read from this photo</legend>
         <button onClick={() => void run(widePhoto, "left")}>Left page</button>
