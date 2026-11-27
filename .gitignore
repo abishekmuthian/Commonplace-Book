@@ -11,3 +11,5 @@ CLAUDE.md
 __pycache__/
 /PLAN.md
 /devpost-submission.md
+.env.production.local
+/deployment-instruction.md

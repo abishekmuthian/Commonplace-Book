@@ -21,12 +21,29 @@ Photos and crops stay on your devices. **Save page** writes the transcribed text
 
 1. Use Node 24.12+ and run `npm ci`.
 2. Register a Firebase web app and enable Firebase AI Logic with the Gemini Developer API. In Google Cloud Fraud Defense, create a score-based Web key for your deployment hostname. Register that key under the web app’s reCAPTCHA Enterprise provider in Firebase App Check. Verify token requests before enabling enforcement for AI Logic.
-3. Copy `.env.example` to `.env.local`. Enter the web app's Firebase configuration and reCAPTCHA site key. For book covers, enable the **Books API** in the same Google Cloud project. Create a separate API key with **Websites** restrictions (your deployed HTTPS origin followed by `/*`, plus `http://localhost:5173/*` for local development) and an API restriction of **Books API** only. Set it as `VITE_GOOGLE_BOOKS_API_KEY`. Without it, covers depend on identifiers from the lookup. For local development, generate a UUID, register it under App Check → Manage debug tokens, and use it as the debug token.
+3. Copy `.env.example` to `.env.local`. Enter the web app's Firebase configuration and reCAPTCHA site key. For local development, generate a UUID, register it under App Check → Manage debug tokens, and use it as the debug token.
+   For book covers, enable the **Books API** in the same Google Cloud project. Create two browser keys and restrict both to **Books API** only. Under **Websites**, allow only `http://localhost:5173/*` for the development key and only your deployed HTTPS origin followed by `/*` for the production key. Set `VITE_GOOGLE_BOOKS_API_KEY` in `.env.local` to the development key and in `.env.production.local` to the production key. Without a Books API key, covers depend on identifiers from the lookup.
 4. Run `npm run dev` and open localhost in desktop Google Chrome. The gear menu contains **Chrome setup** and **Settings**. Follow [Scan a page](#scan-a-page) to try a known page.
 5. Compare the handwritten notes and their linked quotations, printed running header and page number against a known page. Check the SDK inference source. Include a multiline note and separate notes beside the header and page number. Inspect DevTools Network during each scan for image or note payloads.
-6. Run `npm test` for type checking and `npm run build` for the production bundle. Deploy with `firebase deploy --only hosting --project YOUR_PROJECT_ID`. If you use a custom domain, add it in Firebase Hosting and apply the DNS records supplied by the setup wizard. Repeat the scan at your deployed URL in a clean Chrome profile, testing with the multimodal flag disabled and enabled.
+6. Follow [Deploy to Firebase Hosting](#deploy-to-firebase-hosting). Repeat the scan at your deployed URL in a clean Chrome profile, testing with the multimodal flag disabled and enabled.
 
 The localhost and hosted inference checks require a configured project and a compatible Chrome installation.
+
+## Deploy to Firebase Hosting
+
+Choose **Firebase Hosting** (static website hosting). The checked-in configuration publishes Vite’s `dist/` directory and routes direct visits to `/capture` through the app. You can skip `firebase init`. [Hosting configuration](firebase.json) · [Firebase Hosting quickstart](https://firebase.google.com/docs/hosting/quickstart)
+
+1. Install Node 24.12+ and the Firebase CLI (`npm install -g firebase-tools`). Run `firebase login` and `firebase projects:list` to find your project ID. In that project, register a web app, enable Firebase AI Logic with the Gemini Developer API, and register your reCAPTCHA Enterprise web site key with App Check. Allow the hostname you’ll serve in the site key’s domain settings.
+2. Enable anonymous sign-in, create the Realtime Database, and deploy the supplied rules before the first Hosting release. If the database is shared, merge its existing rules first. [Set up phone pairing and saved books](#set-up-phone-pairing-and-saved-books)
+3. From the repository root, copy [.env.example](.env.example) to `.env.production.local` if the production file does not exist. Fill in the Firebase project ID, web API key and app ID from the web app’s SDK configuration, the reCAPTCHA site key, and the exact database URL. Leave `VITE_APP_CHECK_DEBUG_TOKEN=` and `VITE_PHONE_CAPTURE_ORIGIN=` blank for production. The latter makes phone invitations use the current HTTPS origin. For Google Books covers, set `VITE_GOOGLE_BOOKS_API_KEY` to a Books API browser key restricted to your production website.
+4. From the repository root, run the following commands, replacing `YOUR_PROJECT_ID` with the project ID used in the production env file. Vite embeds client configuration during the build. Keep private credentials out of these variables and rebuild and redeploy whenever their values change.
+
+   ```sh
+   npm ci && npm test && npm run build &&
+     firebase deploy --only hosting --project YOUR_PROJECT_ID
+   ```
+
+5. Open the URL printed by the CLI in desktop Chrome. For a custom hostname, choose **Hosting → Add custom domain**, enter the hostname, and apply the exact DNS records shown by Firebase. Include the hostname in the reCAPTCHA domain settings and, if used, the production Books key’s website restrictions. Once Hosting shows **Connected**, open the custom URL, scan and save a page, and pair a phone to verify the QR opens `/capture` over HTTPS. [Firebase custom-domain setup](https://firebase.google.com/docs/hosting/custom-domain)
 
 ## Scan a page
 
