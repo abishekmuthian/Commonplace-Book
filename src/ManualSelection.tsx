@@ -313,7 +313,7 @@ export function ManualSelection(props: Props) {
   return <section className="annotation-review manual-selection">
     <h2>Manual selection</h2>
     <fieldset className="box-kinds">
-      <legend>Next box</legend>
+      <legend>Draw your box</legend>
       {boxKinds.map(kind => <label key={kind}>
         <input type="radio" name="next-box" checked={nextKind === kind} onChange={() => setNextKind(kind)} /> {kindLabels[kind]}
       </label>)}
