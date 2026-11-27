@@ -2,16 +2,29 @@
 
 # Commonplace Book
 
-Read a photographed book page and its marginalia in desktop Chrome. This first milestone exercises the private extraction path through Firebase AI Logic. Unsaved scans last until the next scan or page reload. Readers can save transcribed pages to their private Firebase library. Other browsers, including those on phones and tablets, show a notice to open the website in Chrome on a computer. The phone camera page at `/capture` works in mobile browsers.
+Remember the question you wrote in the margin, but forget which book it was in? Commonplace Book reads a photo of the page in desktop Chrome, pairs your handwritten question with the passage you marked, and lets you find the saved page later using words from your own question.
+
+## Try it in desktop Chrome
+
+1. Open the hosted application link under **Additional Info** in the Devpost submission using desktop Google Chrome. On first use, follow **Chrome setup** in the gear menu to enable the multimodal Prompt API and prepare Chrome for the model download.
+2. Choose a JPEG or PNG of a page with an underlined sentence and a handwritten note beside it. You can also pair a phone camera by QR code. The phone sends the photo directly to the desktop over WebRTC. [Photo and pairing instructions](#scan-a-page)
+3. Compare the quotation and linked note with the page. If Chrome misses an underline or misreads your handwriting, choose **Select manually**, draw a box around the words and correct the transcription. [Manual selection](#manual-selection)
+4. Read the printed passage and running header in the **Cloud AI** preview. Choose **Send to Cloud AI** for a summary, suggested tags and a book lookup. You can also go straight to **Save page**, enter the title and author, and save. In **Search saved books**, try the author's surname plus a word from your margin note. [Cloud preview screenshot](docs/screenshots/hybrid-flight/2-ready-to-send.png) · [Saved books](#save-a-page-and-reopen-a-book)
+
+## How Commonplace Book uses Firebase AI Logic
+
+Chrome reads the photo and any correction crops through Firebase AI Logic with `ONLY_ON_DEVICE`. If the extracted quotation repeats the handwritten note and a second local read cannot resolve it, the app holds that quotation for review. **Send to Cloud AI** uses the previewed print and header for text enrichment with `PREFER_IN_CLOUD`. A subsequent Google Search–grounded call uses those clues and any suggested title or author to identify the book. The edition appears when the response includes a title and a web source. [Runtime model calls](src/ai/hybrid.ts) · [Firebase App Check initialization](src/firebase.ts)
+
+Photos and crops stay on your devices. **Save page** writes the transcribed text, including handwriting, passage links and edition details to your owner-only Firebase library. Unsaved scans last until the next scan or reload. [Library access rules](database.rules.json)
 
 ## Run the extraction check
 
 1. Use Node 24.12+ and run `npm ci`.
-2. Register a Firebase web app and enable Firebase AI Logic with the Gemini Developer API. In Google Cloud Fraud Defense, create a score-based Web key for `commonplacebook.link`. Register that key under the web app’s reCAPTCHA Enterprise provider in Firebase App Check. Verify token requests before enabling enforcement for AI Logic.
-3. Copy `.env.example` to `.env.local`. Enter the web app's Firebase configuration and reCAPTCHA site key. For book covers, enable the **Books API** in the same Google Cloud project. Create a separate API key with **Websites** restrictions (`https://commonplacebook.link/*` and `http://localhost:5173/*`) and an API restriction of **Books API** only. Set it as `VITE_GOOGLE_BOOKS_API_KEY`. Without it, covers depend on identifiers from the lookup. For local development, generate a UUID, register it under App Check → Manage debug tokens, and use it as the debug token.
+2. Register a Firebase web app and enable Firebase AI Logic with the Gemini Developer API. In Google Cloud Fraud Defense, create a score-based Web key for your deployment hostname. Register that key under the web app’s reCAPTCHA Enterprise provider in Firebase App Check. Verify token requests before enabling enforcement for AI Logic.
+3. Copy `.env.example` to `.env.local`. Enter the web app's Firebase configuration and reCAPTCHA site key. For book covers, enable the **Books API** in the same Google Cloud project. Create a separate API key with **Websites** restrictions (your deployed HTTPS origin followed by `/*`, plus `http://localhost:5173/*` for local development) and an API restriction of **Books API** only. Set it as `VITE_GOOGLE_BOOKS_API_KEY`. Without it, covers depend on identifiers from the lookup. For local development, generate a UUID, register it under App Check → Manage debug tokens, and use it as the debug token.
 4. Run `npm run dev` and open localhost in desktop Google Chrome. The gear menu contains **Chrome setup** and **Settings**. Follow [Scan a page](#scan-a-page) to try a known page.
 5. Compare the handwritten notes and their linked quotations, printed running header and page number against a known page. Check the SDK inference source. Include a multiline note and separate notes beside the header and page number. Inspect DevTools Network during each scan for image or note payloads.
-6. Run `npm test` for type checking and `npm run build` for the production bundle. Deploy with `firebase deploy --only hosting --project YOUR_PROJECT_ID`. In Firebase Hosting, add `commonplacebook.link` as a custom domain and apply the DNS records supplied by the setup wizard. Once Hosting shows the domain as connected, repeat the scan at `https://commonplacebook.link` in a clean Chrome profile, testing with the multimodal flag disabled and enabled.
+6. Run `npm test` for type checking and `npm run build` for the production bundle. Deploy with `firebase deploy --only hosting --project YOUR_PROJECT_ID`. If you use a custom domain, add it in Firebase Hosting and apply the DNS records supplied by the setup wizard. Repeat the scan at your deployed URL in a clean Chrome profile, testing with the multimodal flag disabled and enabled.
 
 The localhost and hosted inference checks require a configured project and a compatible Chrome installation.
 
@@ -47,7 +60,7 @@ If Firebase denies a save, keep the scan tab open. Check that the deployed rules
 1. In the desktop app’s Firebase project, enable **Authentication → Sign-in method → Anonymous**. Create a **Realtime Database** instance in **Locked mode**. Copy its full HTTPS instance URL from the **Data** tab into `VITE_FIREBASE_DATABASE_URL` in `.env.local`.
 2. Deploy the database rules before the web bundle with `firebase deploy --only database --project YOUR_PROJECT_ID`. The supplied rules protect pairing under `phoneRooms` and restrict books and pages under `libraries` to their owner. If the database also serves another app, merge its existing rules and check that parent paths restrict access to rooms and libraries before deploying.
 3. For projects using Identity Platform, turn off automatic anonymous-account cleanup so readers retain access to their libraries. Accounts already scheduled for deletion remain scheduled. [Firebase anonymous account cleanup](https://firebase.google.com/docs/auth/web/anonymous-auth#automatic-clean-up)
-4. Serve the phone’s `/capture` page over HTTPS using either a local tunnel or a web host. Both browsers use the same Firebase project. On a hosted HTTPS site, the QR uses the desktop site’s origin by default. On localhost, it defaults to `https://commonplacebook.link`. Set `VITE_PHONE_CAPTURE_ORIGIN` to override either default. Vite reads these values when the dev server starts or the production bundle is built.
+4. Serve the phone’s `/capture` page over HTTPS using either a local tunnel or a web host. Both browsers use the same Firebase project. On a hosted HTTPS site, the QR uses the desktop site’s origin by default. On localhost, the QR uses the built-in hosted origin. Set `VITE_PHONE_CAPTURE_ORIGIN` to use your own HTTPS deployment or tunnel. Vite reads these values when the dev server starts or the production bundle is built.
 
 ### Test with a phone through ngrok
 
