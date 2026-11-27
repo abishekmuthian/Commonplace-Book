@@ -425,10 +425,8 @@ export function ManualSelection(props: Props) {
     </section>
     {confirmed ? <CloudEnrichment onEdition={setEdition} scan={props.scan} {...confirmed} />
       : <BookDetails message="Send the selected printed text to Cloud AI to look up the book." />}
-    <SavePage scan={props.scan} books={props.books} matched={edition} reading={reading > 0} setLabel={label => {
-      props.setPageNumber(label);
-      setConfirmed(undefined);
-    }} omissions={failed.length ? "Unread boxes excluded from this save: " + failed.join(", ") + "." : undefined}
+    <SavePage scan={props.scan} books={props.books} matched={edition} reading={reading > 0} setLabel={props.setPageNumber}
+      omissions={failed.length ? "Unread boxes excluded from this save: " + failed.join(", ") + "." : undefined}
       draft={{ label: props.pageNumber, header, items }} />
   </section>;
 }

@@ -191,6 +191,8 @@ def verify(browser, dist, width, motion):
                 return route.fulfill(json={"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP"}]})
             # A matched edition whose Google Books ID only yields the "image not available" placeholder.
             edition = dict(title="Printed Book", author="", publisher="", year="", isbn="9783952506905", googleBooksId="XXXXXXXXXXXX")
+            if books_api["phase"] == "title":
+                edition["author"] = "Alex Reed"
             return route.fulfill(json={"candidates": [{"content": {"role": "model", "parts": [{"text": "Catalogue match. " + json.dumps(edition)}]},
                 "finishReason": "STOP", "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://example.org/book", "title": "Catalogue"}}]}}]})
         if url.hostname == "www.googleapis.com" and url.path == "/books/v1/volumes":
@@ -198,7 +200,7 @@ def verify(browser, dist, width, motion):
             assert query["key"] == ["test-key"]
             books_queries.append(query["q"][0])
             def volume(id, title, isbn=None):
-                info = {"title": title, "imageLinks": {"thumbnail":
+                info = {"title": title, "authors": ["Alex Reed"], "imageLinks": {"thumbnail":
                     f"http://books.google.com/books/content?id={id}&printsec=frontcover&img=1&zoom=1&edge=curl&source=gbs_api"}}
                 if isbn:
                     info["industryIdentifiers"] = [{"type": "ISBN_13", "identifier": isbn}]
@@ -502,8 +504,24 @@ def verify(browser, dist, width, motion):
     assert second[0]["coverSearch"] == "matched_title", second
     assert [(e["outcome"], e.get("coverSource"), e.get("reason")) for e in second[1:]] == [
         ("failed", "google_books_search", "placeholder"), ("failed", "google_books", "placeholder"), ("failed", "open_library", None)], second
-    assert books_queries[1:] == ['intitle:"Printed Book"'] and cover_ids[1:] == ["OTHEREDITION", "XXXXXXXXXXXX"]
+    assert books_queries[1:] == ['intitle:"Printed Book" inauthor:"reed"'] and cover_ids[1:] == ["OTHEREDITION", "XXXXXXXXXXXX"]
     expect(manual.locator(".book-cover")).to_have_count(0)
+
+    page_number = save.get_by_label("Page number")
+    save_button = save.get_by_role("button", name="Save page", exact=True)
+    book_choice = save.get_by_label("Book", exact=True)
+    expect(book_choice).to_have_value("matched")
+    before_edit = len(calls), len(books_queries)
+    page_number.fill("")
+    expect(save_button).to_be_disabled()
+    page_number.press_sequentially("27")
+    expect(page_number).to_have_value("27")
+    expect(book_choice).to_have_value("matched")
+    expect(book_details.get_by_text("Printed Book", exact=True)).to_be_visible()
+    expect(book_details.get_by_text("Alex Reed", exact=True)).to_be_visible()
+    expect(save_button).to_be_enabled()
+    expect(manual_send).to_be_disabled()
+    assert (len(calls), len(books_queries)) == before_edit
 
     assert page.evaluate("document.getAnimations().filter(a=>a.playState==='running').length") == 0
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
