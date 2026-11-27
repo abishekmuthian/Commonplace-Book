@@ -172,7 +172,7 @@ export default function App() {
           <p>Use desktop Google Chrome 139 or later. Enable the multimodal Prompt API at <code>chrome://flags/#prompt-api-for-gemini-nano-multimodal-input</code>, relaunch Chrome, and check the model at <code>chrome://on-device-internals</code>.</p>
         </details>
         <details><summary>Settings</summary>
-          <p>Download diagnostic events for the last 20 scans in this browser. The log contains timestamps, processing steps, lookup attempts, which clues were present, which cover sources were tried and the loaded image sizes, whether the photo regions were used, source counts, outcomes and available error codes.</p>
+          <p>Download diagnostic events for the last 20 scans and 20 saved-library deletion attempts in this browser. The log contains timestamps, processing steps, lookup attempts, which clues were present, which cover sources were tried and the loaded image sizes, whether the photo regions were used, source counts, outcomes and available error codes.</p>
           <button type="button" onClick={downloadLog}>Download log</button>
         </details>
       </div>
@@ -239,7 +239,7 @@ export default function App() {
       </dl>
       {sendAttempt > 0 ? <CloudEnrichment onEdition={setEdition} key={sendAttempt} scan={result.scan} passage={result.passage} header={result.header} onCloud={setCloud} />
         : <BookDetails message="Send the printed passage to Cloud AI for book lookup, or enter a title below." />}
-      <SavePage scan={result.scan} books={library.books} matched={edition} draft={{ label, header: result.header, items: [
+      <SavePage key={result.scan} scan={result.scan} books={library.books} matched={edition} draft={{ label, header: result.header, items: [
         ...passages.map(({ id, text }) => ({ id, text, kind: "passage" as const })),
         ...result.notes.map(({ id, text }) => ({ id, text, kind: "note" as const, passageId: result.links.get(id) })),
       ] }} setLabel={setLabel} omissions={held.length ? "Held passages excluded from this save: " + held.join(", ") + "." : undefined} />

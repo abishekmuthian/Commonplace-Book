@@ -235,7 +235,7 @@ if __name__ == "__main__":
         dist = Path(tmp) / "dist"
         config = dict(VITE_FIREBASE_API_KEY="test", VITE_FIREBASE_PROJECT_ID="demo-phone",
                       VITE_FIREBASE_APP_ID="1:123:web:dummy", VITE_RECAPTCHA_SITE_KEY="test",
-                      VITE_FIREBASE_DATABASE_URL=f"https://{NAMESPACE}.firebaseio.com",
+                      VITE_FIREBASE_DATABASE_URL=f"http://127.0.0.1:9000?ns={NAMESPACE}",
                       VITE_PHONE_CAPTURE_ORIGIN="https://localhost")
         subprocess.run(["node_modules/.bin/vite", "build", "--outDir", str(dist)],
                        env={**os.environ, **config}, cwd=ROOT, check=True)

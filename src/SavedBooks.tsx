@@ -1,4 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
+import { startShelfTrace } from "./diagnostics";
+import { LibraryOperation, type Recovery } from "./library-operation";
+import { LibraryRecovery } from "./LibraryRecovery";
 import { BookCover } from "./BookCover";
 import { kindLabels } from "./ai/annotations";
 import { bookResult, deleteBook, deletePage, searchWords, watchPages, type Books, type LibraryPage, type PagesByBook, type SavedPage, type useLibrary } from "./library";
@@ -83,6 +86,7 @@ function LibraryShelf({ library }: { library: ReturnType<typeof useLibrary> }) {
   const [searchOpen, setSearchOpen] = useState<string>();
   const [target, setTarget] = useState<Target>();
   const [changed, setChanged] = useState(false);
+  const [recovery, setRecovery] = useState<Recovery>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
@@ -99,11 +103,14 @@ function LibraryShelf({ library }: { library: ReturnType<typeof useLibrary> }) {
 
   async function confirm() {
     if (busy || !target || !library.uid) return;
+    const uid = library.uid;
     setBusy(true);
     setMessage("");
     try {
       if (target.page) {
-        const latest = await deletePage(library.uid, target.page);
+        const page = target.page;
+        const op = new LibraryOperation(startShelfTrace(), "page_delete", setRecovery);
+        const latest = await op.run(() => deletePage(op, uid, page));
         if (latest) {
           setTarget({ ...target, page: latest });
           setChanged(true);
@@ -116,7 +123,8 @@ function LibraryShelf({ library }: { library: ReturnType<typeof useLibrary> }) {
           closeConfirmation();
           return;
         }
-        await deleteBook(library.uid, group.ids);
+        const op = new LibraryOperation(startShelfTrace(), "book_delete", setRecovery);
+        await op.run(() => deleteBook(op, uid, group.ids));
       }
       setMessage(`Deleted ${label}.`);
       closeConfirmation();
@@ -139,6 +147,7 @@ function LibraryShelf({ library }: { library: ReturnType<typeof useLibrary> }) {
         <button disabled={busy} onClick={() => void confirm()}>{busy ? "Deleting…" : "Confirm deletion"}</button>
       </div>
     </div>}
+    <LibraryRecovery state={recovery} />
     <p role="status">{message}</p>
     {library.error ? <p role="status">{library.error} <button onClick={library.retry}>Retry library</button></p>
       : library.loading ? <p role="status">Loading saved books…</p>

@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { savePage, type Edition, type Books, type PageDraft, type Conflict } from "./library";
-import { record } from "./diagnostics";
+import { LibraryOperation, denied, type Recovery } from "./library-operation";
+import { LibraryRecovery } from "./LibraryRecovery";
 import { PageContents } from "./SavedBooks";
 
 type Props = {
@@ -13,6 +14,7 @@ export function SavePage({ scan, matched, books, draft, setLabel, reading, omiss
   const [choice, setChoice] = useState<string>();
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
+  const [recovery, setRecovery] = useState<Recovery>();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<{ snapshot: string; message?: string; conflicts?: Conflict[]; saved?: boolean }>();
   const selected = choice && choice !== "matched" ? choice : matched ? "matched" : "manual";
@@ -26,17 +28,14 @@ export function SavePage({ scan, matched, books, draft, setLabel, reading, omiss
   async function submit(confirmed?: Conflict) {
     if (!ready || !edition) return;
     setBusy(true);
-    record(scan, "page_save", "started");
+    const op = new LibraryOperation(scan, "page_save", setRecovery);
     try {
-      const conflicts = await savePage(edition, { ...draft, label: draft.label.trim() }, confirmed);
-      record(scan, "page_save", conflicts ? "skipped" : "succeeded", undefined, conflicts ? { reason: "replacement_required" } : {});
+      const conflicts = await op.run(() => savePage(op, edition, { ...draft, label: draft.label.trim() }, confirmed));
       setOutcome(conflicts ? { snapshot, conflicts } : { snapshot, saved: true, message: "Saved." });
     } catch (error) {
-      // RTDB writes supply a code. A denied get() can return only an error message.
-      const denied = error instanceof Error && (("code" in error && error.code === "PERMISSION_DENIED") ||
-        /\bpermission[ _]denied\b/i.test(error.message));
-      record(scan, "page_save", "failed", error, { reason: denied ? "permission_denied" : "request_error" });
-      setOutcome({ snapshot, message: denied
+      setOutcome({ snapshot, message: error instanceof DOMException && error.name === "TimeoutError"
+        ? "Firebase took too long to check the library. Your scan is still here. Try saving again."
+        : denied(error)
         ? "Firebase denied access to your saved library. Keep this tab open and retry after the database permissions are checked."
         : "Could not save the page. Check your connection and database setup, then try again." });
     } finally { setBusy(false); }
@@ -70,6 +69,7 @@ export function SavePage({ scan, matched, books, draft, setLabel, reading, omiss
         </div>
       </div>)}
     </> : <button disabled={!ready || current?.saved} onClick={() => void submit()}>{busy ? "Saving…" : "Save page"}</button>}
+    <LibraryRecovery state={recovery} />
     <p role="status">{current?.message}</p>
   </section>;
 }

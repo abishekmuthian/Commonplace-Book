@@ -53,7 +53,7 @@ Use **Search saved books** to find a title, author, publisher, year or ISBN, or 
 
 Open a book and choose **Delete page** to remove one saved copy. The book stays on the shelf even after its last page is deleted. **Delete book** removes the grouped book and all its pages, including pages hidden by search. Both actions ask for confirmation. If another tab edits a page while you’re confirming its deletion, review the updated text and confirm again.
 
-If Firebase denies a save, keep the scan tab open. Check that the deployed rules for the configured database include the owner-only library permissions below. Once the rules are in place, click **Save page** again. If the book list still shows an error, click **Retry library**. In **Settings → Download log**, a `page_save` event with outcome `succeeded` confirms that Firebase acknowledged the write.
+If Firebase denies a save, keep the scan tab open. Check that the deployed rules for the configured database include the owner-only library permissions below. Once the rules are in place, click **Save page** again. If the book list still shows an error, click **Retry library**. If a save or deletion waits 15 seconds for confirmation, the app checks the saved state directly. Keep the tab open and choose **Check again** if the first check is inconclusive. This button only reads the library. In **Settings → Download log**, successful operations record `acknowledged` for a Firebase reply or `verified` for an independent server check.
 
 ## Set up phone pairing and saved books
 

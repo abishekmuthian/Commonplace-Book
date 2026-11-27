@@ -4,10 +4,17 @@ import type { PassageText } from "./ai/prompts";
 import type { CoverSearch } from "./ai/book-covers";
 
 const prefix = "commonplace.scan.v1.";
-type Stage = "photo" | "extraction" | "manual" | "box_read" | "cloud" | "book_lookup" | "book_cover" | "page_save";
-type Outcome = "started" | "succeeded" | "failed" | "skipped";
+const shelfPrefix = "commonplace.library.v1.";
+export type LibraryStage = "page_save" | "page_delete" | "book_delete";
+export type LibraryStep = "auth" | "books" | "versions" | "write" | "verify";
+type Stage = "photo" | "extraction" | "manual" | "box_read" | "cloud" | "book_lookup" | "book_cover" | LibraryStage;
+export type Outcome = "started" | "succeeded" | "failed" | "skipped" | "pending";
 export type BoxReadStep = "decode" | "crop" | "model";
+export type LibraryReason = "acknowledged" | "verified" | "timeout" | "unconfirmed" | "revision_changed" | "permission_denied" | "replacement_required" | "request_error";
 type Metadata = {
+  step?: LibraryStep;
+  elapsedMs?: number;
+  connected?: boolean;
   area?: PageArea;
   attempt?: number;
   hasPassage?: boolean;
@@ -34,26 +41,33 @@ type Metadata = {
   coverSource?: CoverSource;
   imageWidth?: number;
   imageHeight?: number;
-  reason?: "aborted" | "awaiting_page_selection" | "awaiting_model_activation" | "local_model_unavailable" | "unreadable_response" | "incomplete_response" | "matched" | "no_match" | "missing_sources" | "empty_response" | "request_error" | "unreadable_notes" | "incomplete_notes" | "no_candidates" | "placeholder" | "permission_denied" | "replacement_required";
+  reason?: LibraryReason | "aborted" | "awaiting_page_selection" | "awaiting_model_activation" | "local_model_unavailable" | "unreadable_response" | "incomplete_response" | "matched" | "no_match" | "missing_sources" | "empty_response" | "unreadable_notes" | "incomplete_notes" | "no_candidates" | "placeholder";
 };
 type Entry = Metadata & { browserError?: string; status?: number; time: string; stage: Stage; outcome: Outcome; code?: string };
 const recent = new Map<string, Entry[]>();
 
-function scanKeys() {
+function keys(prefix: string) {
   return [...new Set([...Object.keys(localStorage), ...recent.keys()])]
     .filter(key => key.startsWith(prefix)).sort();
 }
 
-export function startScan() {
+function startTrace(prefix: string) {
   const key = prefix + Date.now() + "." + crypto.randomUUID();
   recent.set(key, []);
-  if (recent.size > 20) recent.delete(recent.keys().next().value!);
+  for (const old of [...recent.keys()].filter(k => k.startsWith(prefix)).slice(0, -20)) recent.delete(old);
   try {
-    for (const old of scanKeys().slice(0, -20)) {
+    for (const old of keys(prefix).slice(0, -20)) {
       localStorage.removeItem(old);
       recent.delete(old);
     }
   } catch { /* Keep session diagnostics when storage is unavailable. */ }
+  return key;
+}
+
+export function startShelfTrace() { return startTrace(shelfPrefix); }
+
+export function startScan() {
+  const key = startTrace(prefix);
   record(key, "photo", "started");
   return key;
 }
@@ -85,16 +99,14 @@ export function record(key: string, stage: Stage, outcome: Outcome, error?: unkn
 }
 
 export function downloadLog() {
-  let scans: Entry[][] = [];
-  try {
-    for (const key of scanKeys().slice(-20)) {
-      const entries = recent.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "null");
-      if (Array.isArray(entries)) scans.push(entries);
+  function traces(prefix: string): Entry[][] {
+    try {
+      return keys(prefix).slice(-20).map(key => recent.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "null")).filter(Array.isArray);
+    } catch {
+      return [...recent].filter(([key]) => key.startsWith(prefix)).map(([, entries]) => entries);
     }
-  } catch {
-    scans = [...recent.values()];
   }
-  const file = new Blob([JSON.stringify({ scans }, null, 2)], { type: "application/json" });
+  const file = new Blob([JSON.stringify({ scans: traces(prefix), library: traces(shelfPrefix) }, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;

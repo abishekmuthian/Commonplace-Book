@@ -9,6 +9,40 @@ from playwright.sync_api import expect
 from manual_selection import COVER, PLACEHOLDER, ROOT, STUB, linked_fixture, picture
 
 
+# Deliver the request to the real emulator, withholding just its response in this tab.
+HOLD_DATABASE_REPLY = """
+window.databaseWrites = 0;
+window.WebSocket = class extends WebSocket {
+  send(message) {
+    let request;
+    try { request = JSON.parse(message)?.d; } catch {}
+    if (request?.b?.p?.startsWith('/libraries/')) {
+      if (['m', 'p'].includes(request.a)) window.databaseWrites++;
+      if (window.holdAction === request.a) {
+        this.held = request.r;
+        window.holdAction = null;
+      }
+    }
+    super.send(message);
+  }
+  set onmessage(handler) {
+    super.onmessage = event => {
+      let reply;
+      try { reply = JSON.parse(event.data)?.d; } catch {}
+      if (this.held !== undefined && reply?.r === this.held) {
+        this.held = undefined;
+        window.releaseReply = () => { window.releaseReply = null; handler(event); };
+      } else handler(event);
+    };
+  }
+};
+"""
+
+def hold_reply(tab, action):
+    tab.evaluate("action => { window.releaseReply = null; window.holdAction = action; }", action)
+    return tab.evaluate("databaseWrites")
+
+
 def check_library(pw, dist, database):
     ai_calls = []
     errors = []
@@ -20,7 +54,7 @@ def check_library(pw, dist, database):
         chrome = pw.chromium.launch_persistent_context(profile, channel="chrome", headless=True,
                                                        viewport=dict(width=390, height=900))
         chrome.grant_permissions(["local-network-access"])
-        chrome.add_init_script("window.__FIREBASE_DEFAULTS__={emulatorHosts:{database:'127.0.0.1:9000',auth:'127.0.0.1:9099'}};" + STUB)
+        chrome.add_init_script("window.__FIREBASE_DEFAULTS__={emulatorHosts:{database:'127.0.0.1:9000',auth:'127.0.0.1:9099'}};" + STUB + HOLD_DATABASE_REPLY)
         def route(r):
             url = urlparse(r.request.url)
             if url.hostname == "127.0.0.1" and url.port in (9099, 9000):
@@ -71,14 +105,45 @@ def check_library(pw, dist, database):
             expect(form).to_contain_text("Firebase denied access", timeout=15000)
             events = tab.evaluate("""() => Object.keys(localStorage).filter(k => k.startsWith('commonplace.scan'))
                 .flatMap(k => JSON.parse(localStorage[k])).filter(e => e.stage === 'page_save')""")
-            assert [e["outcome"] for e in events] == ["started", "failed"]
+            assert [e["outcome"] for e in events if e["outcome"] != "pending"] == ["started", "failed"]
             assert events[-1]["reason"] == "permission_denied"
-            assert set(events[-1]) == {"time", "stage", "outcome", "reason"}
+            assert events[-1]["step"] == "books" and events[-1]["elapsedMs"] >= 0
         finally:
             assert database(".settings/rules", "PUT", rules, "owner")[0] == 200
         shelf.get_by_role("button", name="Retry library").click()
+        writes = hold_reply(tab, "g")
         save.click()
-        expect(form.get_by_text("Saved.", exact=True)).to_be_visible(timeout=15000)
+        expect(form.get_by_text("Firebase took too long", exact=False)).to_be_visible(timeout=22000)
+        tab.evaluate("releaseReply()")
+        expect(save).to_be_enabled()
+        assert tab.evaluate("databaseWrites") == writes
+
+        writes = hold_reply(tab, "m")
+        # Reject the first independent read. Checking again must only read.
+        tab.route("**/libraries/**.json?**", lambda route: route.abort(), times=1)
+        save.click()
+        check = form.get_by_role("button", name="Check again")
+        expect(check).to_be_visible(timeout=22000)
+        for width in (1100, 390, 360):
+            tab.set_viewport_size(dict(width=width, height=900))
+            check.focus()
+            expect(check).to_be_focused()
+            assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # The expected revision alone cannot confirm another writer's text.
+        def different_page(route):
+            response = route.fetch()
+            data = response.json()
+            data["items"][0]["text"] = "A different saved passage"
+            route.fulfill(response=response, json=data)
+        tab.route("**/libraries/**.json?**", different_page, times=1)
+        check.click()
+        expect(check).to_be_enabled()
+        check.click()
+        expect(form.get_by_text("Saved.", exact=True)).to_be_visible()
+        assert tab.evaluate("databaseWrites") == writes + 1
+        tab.evaluate("releaseReply()")
+        assert tab.evaluate("""Object.keys(localStorage).filter(k => k.startsWith('commonplace.scan'))
+            .flatMap(k => JSON.parse(localStorage[k])).filter(e => e.stage === 'page_save').at(-1).reason""") == "verified"
         opened.click()
         expect(shelf.get_by_text("invalid region", exact=True)).to_be_visible()
         expect(shelf.get_by_text("Passage 2", exact=True)).to_be_visible()
@@ -332,8 +397,12 @@ def check_library(pw, dist, database):
         confirmation = shelf.get_by_role("group", name="Confirm deletion")
         expect(confirmation.get_by_text("Updated before deletion")).to_be_visible()
         assert database(path, token="owner")[1]["revision"] == 2
+        writes = hold_reply(tab, "p")
         confirm.click()
-        expect(shelf.get_by_text(f"Deleted page 21 of {title} · {author}.")).to_be_visible()
+        expect(shelf.get_by_text(f"Deleted page 21 of {title} · {author}.")).to_be_visible(timeout=22000)
+        expect(shelf.get_by_role("article").filter(has_text="Updated before deletion")).to_have_count(0)
+        assert tab.evaluate("databaseWrites") == writes + 1
+        tab.evaluate("releaseReply()")
         assert database(path, token="owner") == (200, None)
         assert database(f"libraries/{uid}/pages/{right}/{page21}", token="owner")[1]
 
@@ -371,8 +440,14 @@ def check_library(pw, dist, database):
             assert database(f"libraries/{uid}/books/{left}", token="owner")[1]
         finally:
             assert database(".settings/rules", "PUT", rules, "owner")[0] == 200
+        writes = hold_reply(tab, "m")
         confirm.click()
-        expect(shelf.get_by_text(f"Deleted {title} · {author}.")).to_be_visible()
+        expect(shelf.get_by_text(f"Deleted {title} · {author}.")).to_be_visible(timeout=22000)
+        tab.evaluate("releaseReply()")
+        assert tab.evaluate("databaseWrites") == writes + 1
+        verified = tab.evaluate("""Object.keys(localStorage).filter(k => k.startsWith('commonplace.library'))
+            .flatMap(k => JSON.parse(localStorage[k])).filter(e => e.reason === 'verified').map(e => e.stage)""")
+        assert sorted(verified) == ["book_delete", "page_delete"]
         expect(shelf.get_by_text("No matching books or pages.")).to_be_visible()
         stored = database(f"libraries/{uid}", token="owner")[1]
         for branch in ("pages", "books"):

@@ -5,6 +5,7 @@ import type { BoxKind } from "./ai/annotations";
 import type { CoverSource } from "./ai/hybrid";
 import { configureFirebase } from "./firebase";
 import { currentReader, readerDatabase } from "./firebase-session";
+import { LibraryOperation, serverValue } from "./library-operation";
 
 export type Edition = {
   title: string; author?: string; publisher?: string; year?: string; isbn?: string;
@@ -63,11 +64,11 @@ async function key(value: string) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function savePage(edition: Edition, draft: PageDraft, confirmed?: Conflict): Promise<Conflict[] | undefined> {
+export async function savePage(op: LibraryOperation, edition: Edition, draft: PageDraft, confirmed?: Conflict): Promise<Conflict[] | undefined> {
   const database = readerDatabase();
-  const { uid } = await currentReader();
+  const { uid } = await op.read("auth", currentReader());
   const library = ref(database, `libraries/${uid}`);
-  const records: Record<string, Edition> = (await get(child(library, "books"))).val() ?? {};
+  const records: Record<string, Edition> = (await op.read("books", get(child(library, "books")))).val() ?? {};
   const bookKey = identity(edition);
   const canonicalId = await key(bookKey);
   const ids = groupBooks(records)[bookKey]?.ids ?? [canonicalId];
@@ -84,7 +85,7 @@ export async function savePage(edition: Edition, draft: PageDraft, confirmed?: C
     }));
     return versions.filter((version): version is Conflict => version !== null);
   }
-  const versions = await readVersions();
+  const versions = await op.read("versions", readVersions());
   const revision = confirmed?.page.revision ?? 0;
   if (!confirmed && versions.length) return versions;
   if (confirmed && versions.find(version => version.bookId === bookId)?.page.revision !== revision) {
@@ -99,7 +100,8 @@ export async function savePage(edition: Edition, draft: PageDraft, confirmed?: C
     if (passageId && passageIds.has(passageId)) return { id, text, kind, passageId };
     return { id, text, kind };
   });
-  const changes: Record<string, unknown> = { [pagePath]: { ...draft, items, revision: revision + 1 } };
+  const submitted = { ...draft, items, revision: revision + 1 };
+  const changes: Record<string, unknown> = { [pagePath]: submitted };
   // Write a complete edition on creation, including when two tabs first save the same book.
   const stored = records[bookId];
   const fields = Object.entries(edition).filter(([, value]) => value && (!Array.isArray(value) || value.length));
@@ -111,33 +113,44 @@ export async function savePage(edition: Edition, draft: PageDraft, confirmed?: C
     }
   }
   try {
-    await update(library, changes);
+    await op.write(update(library, changes), async signal => {
+      const saved: SavedPage | null = await serverValue(uid, pagePath, signal);
+      return saved?.revision === submitted.revision && saved.label === submitted.label && saved.header === submitted.header
+        && Array.isArray(saved.items) && saved.items.length === items.length && items.every((item, i) => {
+          const actual = saved.items[i];
+          return actual?.id === item.id && actual.kind === item.kind && actual.text === item.text && actual.passageId === item.passageId;
+        });
+    });
   } catch (error) {
     // A concurrent save can win between the read and the write. Rules check the revision atomically.
-    const current = await readVersions();
+    const current = await op.read("versions", readVersions());
     if (current.some(version => version.bookId === bookId && version.page.revision !== revision)) return current;
     throw error;
   }
 }
 
-export async function deletePage(uid: string, page: LibraryPage) {
-  const target = ref(readerDatabase(), `libraries/${uid}/pages/${page.bookId}/${page.pageId}`);
-  const result = await runTransaction(target, (current: SavedPage | null) => {
+export async function deletePage(op: LibraryOperation, uid: string, page: LibraryPage) {
+  const path = `pages/${page.bookId}/${page.pageId}`;
+  const target = ref(readerDatabase(), `libraries/${uid}/${path}`);
+  const result = await op.write(runTransaction(target, (current: SavedPage | null) => {
     if (!current || current.revision === page.revision) return null;
     return undefined;
-  }, { applyLocally: false });
-  if (result.committed) return;
+  }, { applyLocally: false }), async signal => await serverValue(uid, path, signal, true) === null);
+  if (!result || result.committed) return;
   const latest: SavedPage | null = result.snapshot.val();
   if (latest) return { ...latest, bookId: page.bookId, pageId: page.pageId };
 }
 
-export async function deleteBook(uid: string, ids: string[]) {
+export async function deleteBook(op: LibraryOperation, uid: string, ids: string[]) {
   const changes: Record<string, null> = {};
   for (const id of ids) {
     changes[`books/${id}`] = null;
     changes[`pages/${id}`] = null;
   }
-  await update(ref(readerDatabase(), `libraries/${uid}`), changes);
+  await op.write(update(ref(readerDatabase(), `libraries/${uid}`), changes), async signal => {
+    const branches = await Promise.all(Object.keys(changes).map(path => serverValue(uid, path, signal, true)));
+    return branches.every(value => value === null);
+  });
 }
 
 export type PagesByBook = Map<string, LibraryPage[]>;

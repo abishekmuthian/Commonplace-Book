@@ -1,7 +1,10 @@
 import { initializeApp } from "firebase/app";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 
 let configuredApp: ReturnType<typeof initializeApp> | undefined;
+
+let appCheck: ReturnType<typeof initializeAppCheck>;
+export function libraryAppCheckToken() { return getToken(appCheck); }
 
 export function configureFirebase() {
   if (configuredApp) return configuredApp;
@@ -18,7 +21,7 @@ export function configureFirebase() {
     Object.assign(self, { FIREBASE_APPCHECK_DEBUG_TOKEN: token });
   }
   const app = initializeApp({ projectId, apiKey, appId });
-  initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
+  appCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
   configuredApp = app;
   return app;
 }
