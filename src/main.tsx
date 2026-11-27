@@ -11,6 +11,7 @@ import { findEdgeTabs, type TabCandidate } from "./ai/page-tabs";
 import { CloudEnrichment } from "./CloudEnrichment";
 import { HybridFlight, type CloudState } from "./HybridFlight";
 import { downloadLog, record, startScan } from "./diagnostics";
+import { inferenceSourceLabel } from "./inference-source";
 const PhoneReceiver = lazy(() => import("./PhoneReceiver").then(module => ({ default: module.PhoneReceiver })));
 
 type CaptureSource = "file" | "phone";
@@ -219,7 +220,7 @@ export default function App() {
       file={lastPage.current.file} area={lastPage.current.area} photoUrl={preview.url}
       arrows={result.arrows} width={preview.width} height={preview.height}
       boxes={boxesFromAuto(result, result.tabs)} header={result.header} pageNumber={label} setPageNumber={setLabel} books={library.books} />}
-    {result && !manual && <section><h2>Transcription</h2><p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p>
+    {result && !manual && <section><h2>Transcription</h2><p className="source">Inference source · {inferenceSourceLabel(result.source)}</p>
       <dl>
         {result.passages.map((p, i) => {
           const notes = result.notes.filter(note => result.links.get(note.id) === p.id);

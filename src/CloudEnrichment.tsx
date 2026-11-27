@@ -5,6 +5,7 @@ import type { CloudState } from "./HybridFlight";
 import { BookDetails } from "./BookDetails";
 import { PassageNotesError } from "./ai/prompts";
 import { record } from "./diagnostics";
+import { inferenceSourceLabel } from "./inference-source";
 
 import type { Edition } from "./library";
 
@@ -36,7 +37,7 @@ export function CloudEnrichment({ scan, passage, header, onCloud, onEdition }: P
     <section aria-label="Passage notes">
       <h3>Passage notes</h3>
       <p role="status">{error || (result ? result.text : "Processing printed text with Cloud AI…")}</p>
-      {result && <p className="source">Inference source · {result.source ?? "Unreported by SDK"}</p>}
+      {result && <p className="source">Inference source · {inferenceSourceLabel(result.source)}</p>}
       {error && !onCloud && <button onClick={() => {
         setError("");
         setAttempt(value => value + 1);

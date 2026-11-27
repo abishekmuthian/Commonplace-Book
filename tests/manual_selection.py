@@ -286,6 +286,7 @@ def verify(browser, dist, width, motion):
     cloud = page.get_by_role("group", name="Cloud AI")
     send = cloud.get_by_role("button", name="Send to Cloud AI", exact=True)
     select_manually = button("Select manually")
+    expect(page.get_by_text("Inference source · On device", exact=True)).to_be_visible()
     expect(cloud.locator(".flight-passage")).to_have_text("Auto printed passage")
     expect(cloud.get_by_text("Header · Printed header")).to_be_visible()
     image = page.locator(".flight-photo").bounding_box()
@@ -304,6 +305,7 @@ def verify(browser, dist, width, motion):
     expect(send).to_be_focused()
     send.press("Enter")
     expect(page.get_by_text("Summary", exact=True)).to_be_visible()
+    expect(page.get_by_text("Inference source · In Cloud", exact=True)).to_be_visible()
     expect(page.get_by_text("ISBN 9783952506905")).to_be_visible()
     page.wait_for_function("""Object.keys(localStorage).filter(k=>k.startsWith('commonplace.scan'))
       .flatMap(k=>JSON.parse(localStorage[k])).some(e=>e.stage==='book_cover' && e.outcome==='succeeded')""")
@@ -487,6 +489,7 @@ def verify(browser, dist, width, motion):
     manual_send.click()
     expect(manual_send).to_be_disabled()
     expect(manual.get_by_text("Summary", exact=True)).to_be_visible()
+    expect(manual.get_by_text("Inference source · In Cloud", exact=True)).to_be_visible()
     expect(book_details.get_by_text("ISBN 9783952506905")).to_be_visible()
     assert calls[sent] == (False, {"underlined_passage": "Drawn printed text", "page_header": "Printed header"})
     # Without the ISBN among the results, the exact title wins over the summary. Its placeholder counts as a failure,
