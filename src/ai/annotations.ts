@@ -1,3 +1,4 @@
+import { alignedDistance, pointDistance, type BoxRegion } from "./box-geometry";
 import type { PageArrow, Region } from "./prompts";
 import type { TabCandidate } from "./page-tabs";
 
@@ -9,7 +10,7 @@ export const boxKinds = Object.keys(kindLabels) as BoxKind[];
 
 /** A reader-adjustable box on the page photo and the text read from it on this device. */
 export type PageBox = {
-  id: string; kind: BoxKind; region: Region; text: string;
+  id: string; kind: BoxKind; region: BoxRegion; text: string;
   status: "ready" | "reading" | "failed";
   /** Passages the reader drew start selected; automatic ones wait for a tick. */
   drawn?: boolean;
@@ -17,7 +18,7 @@ export type PageBox = {
   linkedPassage?: string | null;
 };
 
-type LocatedText = { id: string; text: string; region?: Region };
+type LocatedText = { id: string; text: string; region?: BoxRegion };
 type AutoResult = { notes: LocatedText[]; passages: LocatedText[] };
 
 /** Pre-draws the usable automatic regions, keeping their scan IDs. */
@@ -56,14 +57,6 @@ export function sharesSubject(note: string, passage: string) {
   return shared >= 2 && hasName;
 }
 
-/** Axis gaps in pixels, shared by endpoint hit testing and edge-to-edge layout matching. */
-function gaps(a: Region, b: Region, width: number, height: number) {
-  return {
-    x: width * Math.max(0, a.x - b.x - b.width, b.x - a.x - a.width),
-    y: height * Math.max(0, a.y - b.y - b.height, b.y - a.y - a.height),
-  };
-}
-
 export function matchPassages(notes: LocatedText[], passages: LocatedText[], arrows: PageArrow[], width: number, height: number) {
   const unit = Math.min(width, height);
   const links = new Map<string, string>();
@@ -71,8 +64,7 @@ export function matchPassages(notes: LocatedText[], passages: LocatedText[], arr
   function near(point: PageArrow["head"], items: LocatedText[]) {
     return items.filter(item => {
       if (!item.region) return false;
-      const gap = gaps(item.region, { ...point, width: 0, height: 0 }, width, height);
-      return Math.hypot(gap.x, gap.y) <= .03 * unit;
+      return pointDistance(item.region, point, { width, height }) <= .03 * unit;
     });
   }
   for (const arrow of arrows) {
@@ -94,9 +86,8 @@ export function matchPassages(notes: LocatedText[], passages: LocatedText[], arr
     const nearby = [];
     for (const passage of passages) {
       if (!passage.region) continue;
-      const gap = gaps(note.region, passage.region, width, height);
-      const distance = Math.max(gap.x, gap.y);
-      if ((!gap.x || !gap.y) && distance <= .1 * unit) nearby.push({ id: passage.id, distance });
+      const distance = alignedDistance(note.region, passage.region, { width, height });
+      if (distance <= .1 * unit) nearby.push({ id: passage.id, distance });
     }
     nearby.sort((a, b) => a.distance - b.distance);
     const [first, second] = nearby;

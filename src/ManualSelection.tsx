@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { boxKinds, countBoxes, matchPassages, kindLabels, type BoxKind, type PageBox } from "./ai/annotations";
+import { center, corners, moveBox, pointDistance, resizeBox, rotateBox, turn, vertices, type BoxRegion, type Corner } from "./ai/box-geometry";
 import { decodePage, readBox, type PageArea } from "./ai/hybrid";
 import { ExtractionResponseError, type Region, type PageArrow } from "./ai/prompts";
 import { SavePage } from "./SavePage";
@@ -9,7 +10,7 @@ import { CloudEnrichment } from "./CloudEnrichment";
 import { record } from "./diagnostics";
 
 /*
- * Manual selection: the reader draws, moves and resizes boxes on the page photo with a mouse, touch, pen
+ * Manual selection: the reader draws, moves, resizes and rotates boxes on the page photo with a mouse, touch, pen
  * or keyboard. Each box is cut from the full-resolution photo and read on this device. Only printed
  * passages the reader ticks and confirms are sent to Cloud AI, as text. Nothing here animates.
  */
@@ -19,10 +20,9 @@ type Props = {
   arrows: PageArrow[]; width: number; height: number;
   boxes: PageBox[]; header: string; pageNumber: string; setPageNumber: (label: string) => void; books: Books;
 };
-type Corner = "nw" | "ne" | "sw" | "se";
 type Drag = {
-  mode: "draw" | "move" | "resize"; id?: string; corner?: Corner; pointerId: number;
-  rect: DOMRect; start: { x: number; y: number }; origin?: Region; region?: Region;
+  mode: "draw" | "move" | "resize" | "rotate"; id?: string; corner?: Corner; pointerId: number;
+  rect: DOMRect; start: { x: number; y: number }; origin?: BoxRegion; region?: BoxRegion; bearing?: number; rotation?: number;
 };
 
 const groups = [
@@ -30,16 +30,32 @@ const groups = [
   { name: "Notes", kinds: ["note"] },
   { name: "Page markers", kinds: ["sticky", "tab"] },
 ] as const;
-const corners: Corner[] = ["nw", "ne", "sw", "se"];
 // The smallest box worth reading, matching the limits for the model's own boxes (parseRegion).
 const MIN_W = .03, MIN_H = .015, STEP = .01;
 const clamp = (n: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
 const usable = (r: Region) => r.width >= MIN_W && r.height >= MIN_H;
-const same = (a?: Region, b?: Region) => !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+const same = (a: BoxRegion, b: BoxRegion) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y),
+  Math.abs(a.width - b.width), Math.abs(a.height - b.height), Math.abs((a.angle ?? 0) - (b.angle ?? 0))) < 1e-8;
 const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
 
 function span(a: { x: number; y: number }, b: { x: number; y: number }): Region {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+}
+
+// Place one upright touch target near a corner, inside the photo and clear of resize targets.
+function touchHandle(r: BoxRegion, size: { width: number; height: number }) {
+  const points = vertices(r, size);
+  let best = { x: 0, y: 0 }, bestScore = -Infinity;
+  for (const p of points) {
+    for (const [dx, dy] of [[0, -54], [54, 0], [0, 54], [-54, 0], [54, -54], [-54, 54]]) {
+      const x = clamp(p.x + dx, 22, size.width - 22), y = clamp(p.y + dy, 22, size.height - 22);
+      const clearance = Math.min(...points.map(q => Math.max(Math.abs(x - q.x), Math.abs(y - q.y))));
+      const outside = pointDistance(r, { x: x / size.width, y: y / size.height }, size) > 0;
+      const score = Math.min(54, clearance) + (outside ? 4 : 0) - Math.hypot(x - p.x, y - p.y) / 100;
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+    }
+  }
+  return { left: best.x, top: best.y };
 }
 
 export function ManualSelection(props: Props) {
@@ -52,6 +68,14 @@ export function ManualSelection(props: Props) {
   const [edition, setEdition] = useState<Edition>();
   const [confirmed, setConfirmed] = useState<{ passage: string; header: string }>();
   const surface = useRef<HTMLDivElement>(null);
+  const [photoSize, setPhotoSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      setPhotoSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(surface.current!);
+    return () => observer.disconnect();
+  }, []);
   const drag = useRef<Drag>(undefined);
   const frame = useRef(0);
   const bitmap = useRef<Promise<ImageBitmap>>(undefined);
@@ -101,7 +125,7 @@ export function ManualSelection(props: Props) {
     });
   }
 
-  async function read(id: string, region: Region, kind: BoxKind) {
+  async function read(id: string, region: BoxRegion, kind: BoxKind) {
     clearTimeout(timers.current.get(id));
     timers.current.delete(id);
     reads.current.get(id)?.abort();
@@ -127,7 +151,7 @@ export function ManualSelection(props: Props) {
     }
   }
   /** Keyboard nudges arrive in bursts, so read once they settle. */
-  function readSoon(id: string, region: Region, kind: BoxKind) {
+  function readSoon(id: string, region: BoxRegion, kind: BoxKind) {
     setConfirmed(undefined);
     clearTimeout(timers.current.get(id));
     reads.current.get(id)?.abort();
@@ -135,7 +159,7 @@ export function ManualSelection(props: Props) {
     timers.current.set(id, window.setTimeout(() => void read(id, region, kind), 700));
   }
 
-  function addBox(region: Region, kind: BoxKind, now: boolean) {
+  function addBox(region: BoxRegion, kind: BoxKind, now: boolean) {
     const box: PageBox = { id: crypto.randomUUID(), kind, region, text: "", status: "ready", drawn: true };
     setBoxes(list => [...list, box]);
     setSelectedId(box.id);
@@ -169,13 +193,15 @@ export function ManualSelection(props: Props) {
     const rect = event.currentTarget.getBoundingClientRect();
     const target = event.target as HTMLElement;
     const corner = target.closest<HTMLElement>("[data-corner]")?.dataset.corner as Corner | undefined;
+    const rotate = target.closest("[data-rotate]");
     const id = target.closest<HTMLElement>("[data-box]")?.dataset.box;
     const box = boxes.find(b => b.id === id);
     event.currentTarget.setPointerCapture(event.pointerId);
     const start = point(event, rect);
     drag.current = box
-      ? { mode: corner ? "resize" : "move", id: box.id, corner, pointerId: event.pointerId, rect, start, origin: box.region }
+      ? { mode: rotate ? "rotate" : corner ? "resize" : "move", id: box.id, corner, pointerId: event.pointerId, rect, start, origin: box.region }
       : { mode: "draw", pointerId: event.pointerId, rect, start };
+    if (rotate) event.currentTarget.dataset.rotating = "";
     if (box) setSelectedId(box.id);
     else event.preventDefault();
   }
@@ -184,13 +210,20 @@ export function ManualSelection(props: Props) {
     if (!d || event.pointerId !== d.pointerId) return;
     const p = point(event, d.rect);
     if (d.mode === "draw") d.region = span(d.start, p);
-    else if (d.origin && d.mode === "move") {
-      const o = d.origin;
-      d.region = { ...o, x: clamp(o.x + p.x - d.start.x, 0, 1 - o.width), y: clamp(o.y + p.y - d.start.y, 0, 1 - o.height) };
-    } else if (d.origin && d.corner) {
-      const o = d.origin;
-      const fixed = { x: d.corner.includes("w") ? o.x + o.width : o.x, y: d.corner.startsWith("n") ? o.y + o.height : o.y };
-      d.region = span(fixed, p);
+    else if (d.origin) {
+      const dx = p.x - d.start.x, dy = p.y - d.start.y;
+      if (d.mode === "rotate") {
+        const c = center(d.origin, d.rect);
+        const bearing = (x: number, y: number) => Math.atan2(y - c.y, x - c.x) * 180 / Math.PI;
+        const previous = d.bearing ?? bearing(d.start.x * d.rect.width, d.start.y * d.rect.height);
+        d.bearing = bearing(event.clientX - d.rect.left, event.clientY - d.rect.top);
+        d.rotation = (d.rotation ?? 0) + ((d.bearing - previous + 540) % 360 - 180);
+        d.region = rotateBox(d.origin, d.rotation, d.rect);
+      } else if (d.corner) {
+        d.region = resizeBox(d.origin, d.corner, dx * d.rect.width, dy * d.rect.height, d.rect);
+      } else {
+        d.region = moveBox(d.origin, dx, dy, d.rect);
+      }
     }
     // Coalesce pointer moves into one render per frame.
     if (!frame.current) frame.current = requestAnimationFrame(() => {
@@ -205,6 +238,7 @@ export function ManualSelection(props: Props) {
     const d = drag.current;
     if (!d || event.pointerId !== d.pointerId) return;
     drag.current = undefined;
+    delete event.currentTarget.dataset.rotating;
     cancelAnimationFrame(frame.current);
     frame.current = 0;
     setDraft(undefined);
@@ -228,29 +262,41 @@ export function ManualSelection(props: Props) {
       remove(box.id);
       return;
     }
-    const delta = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[event.key];
-    if (!delta) return;
-    event.preventDefault();
+    if (drag.current) return;
     const r = box.region;
-    const region = event.shiftKey
-      ? { ...r, width: clamp(r.width + delta[0], MIN_W, 1 - r.x), height: clamp(r.height + delta[1], MIN_H, 1 - r.y) }
-      : { ...r, x: clamp(r.x + delta[0], 0, 1 - r.width), y: clamp(r.y + delta[1], 0, 1 - r.height) };
+    let region: BoxRegion;
+    if (event.key === "[" || event.key === "]") {
+      region = rotateBox(r, event.key === "[" ? -1 : 1, props);
+    } else {
+      const delta = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[event.key];
+      if (!delta) return;
+      if (event.shiftKey) {
+        const dx = Math.max(MIN_W - r.width, delta[0]) * props.width;
+        const dy = Math.max(MIN_H - r.height, delta[1]) * props.height;
+        const shift = turn({ x: dx, y: dy }, r.angle ?? 0);
+        region = resizeBox(r, "se", shift.x, shift.y, props);
+      } else region = moveBox(r, delta[0], delta[1], props);
+    }
+    event.preventDefault();
+    if (same(r, region)) return;
     patch(box.id, { region });
     readSoon(box.id, region, box.kind);
   }
 
   useEffect(() => {
-    if (!draft && !drag.current) return;
     const escape = (event: globalThis.KeyboardEvent) => {
       const d = drag.current;
       if (event.key !== "Escape" || !d) return;
       drag.current = undefined;
+      if (surface.current) delete surface.current.dataset.rotating;
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
       setDraft(undefined);
       if (d.id && d.origin) patch(d.id, { region: d.origin });
     };
     addEventListener("keydown", escape);
     return () => removeEventListener("keydown", escape);
-  });
+  }, []);
 
   const status = (b: PageBox) => b.status === "reading" ? "Reading on this device…" : b.status === "failed" ? "Couldn't read this box." : "";
 
@@ -279,16 +325,19 @@ export function ManualSelection(props: Props) {
           <img src={props.photoUrl} alt="Scanned page. Drag on it to draw a box." draggable={false} />
           {ordered.map(b => <button key={b.id} type="button" data-box={b.id}
             className={"manual-box " + b.kind} aria-pressed={b.id === selectedId}
-            aria-label={`${kindLabels[b.kind]} ${number(b.id)}. Arrow keys move it, Shift with arrows resizes it, Delete removes it.`}
-            style={{ left: pct(b.region.x), top: pct(b.region.y), width: pct(b.region.width), height: pct(b.region.height) }}
+            aria-label={`${kindLabels[b.kind]} ${number(b.id)}. Angle ${Math.round(b.region.angle ?? 0)} degrees. Arrow keys move, Shift with arrows resizes, left and right brackets rotate, Delete removes.`}
+            style={{ left: pct(b.region.x), top: pct(b.region.y), width: pct(b.region.width), height: pct(b.region.height), transform: `rotate(${b.region.angle ?? 0}deg)` }}
             onClick={() => setSelectedId(b.id)} onKeyDown={event => onBoxKey(event, b)}>
             <span className="manual-chip" aria-hidden="true">{number(b.id)}</span>
+            {corners.map(c => <span key={c} data-rotate="" className={"rotate-zone " + c} aria-hidden="true" />)}
             {b.id === selectedId && corners.map(c => <span key={c} data-corner={c} className={"manual-handle " + c} aria-hidden="true" />)}
           </button>)}
+          {selected && photoSize.width > 0 && <span className="touch-rotate" aria-hidden="true"
+            data-rotate="" data-box={selected.id} style={touchHandle(selected.region, photoSize)}>↻</span>}
           {draft && <div className={"manual-box draft " + nextKind} aria-hidden="true"
             style={{ left: pct(draft.x), top: pct(draft.y), width: pct(draft.width), height: pct(draft.height) }} />}
         </div>
-        <figcaption>Drag on the photo to draw a box. Drag a box to move it, or its corners to resize it. Each box is read on this device.</figcaption>
+        <figcaption>Drag on the photo to draw a box. Drag a box to move it or a square corner to resize it. To rotate, drag just outside a corner, use the curved arrow on touchscreens, or press [ and ] with the box focused. Each box is read on this device.</figcaption>
       </figure>
       <div className="review-list">
         {groups.map(group => {

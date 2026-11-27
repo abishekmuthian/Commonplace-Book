@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs><path id="arrow" d="M5 17a8 8 0 1 1 14-7m0-6v6h-6"/></defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#arrow" stroke="white" stroke-width="5"/>
+    <use href="#arrow" stroke="#111" stroke-width="2.5"/>
+  </g>
+</svg>

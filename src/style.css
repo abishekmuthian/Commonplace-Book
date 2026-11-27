@@ -169,7 +169,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 }
 
 /* Manual selection: the photo is a drawing surface for mouse, touch and pen. Nothing animates. */
-.manual-photo { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.manual-photo { overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
 .manual-photo img { pointer-events: none; }
 .manual-box, .manual-box:hover:not(:disabled) { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border-radius: 0;
   background: transparent; color: var(--ink); border: 2px dashed var(--ink-rule); box-shadow: none; cursor: move; font: inherit; }
@@ -185,9 +185,27 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .manual-handle.ne { right: 0; top: 0; transform: translate(50%, -50%); cursor: nesw-resize; }
 .manual-handle.sw { left: 0; bottom: 0; transform: translate(-50%, 50%); cursor: nesw-resize; }
 .manual-handle.se { right: 0; bottom: 0; transform: translate(50%, 50%); cursor: nwse-resize; }
+/* Each outer corner owns a rotation cursor. The inner square stays above it for resizing. */
+.rotate-zone { position: absolute; width: 22px; height: 22px;
+  cursor: url("/rotate-cursor.svg") 12 12, grab; }
+.rotate-zone.nw { clip-path: circle(100% at 100% 100%); }
+.rotate-zone.ne { clip-path: circle(100% at 0 100%); }
+.rotate-zone.sw { clip-path: circle(100% at 100% 0); }
+.rotate-zone.se { clip-path: circle(100% at 0 0); }
+.rotate-zone.nw, .rotate-zone.sw { right: 100%; }
+.rotate-zone.ne, .rotate-zone.se { left: 100%; }
+.rotate-zone.nw, .rotate-zone.ne { bottom: 100%; }
+.rotate-zone.sw, .rotate-zone.se { top: 100%; }
+.touch-rotate { display: none; }
+.manual-photo:has(.rotate-zone:hover), .manual-photo[data-rotating] { cursor: url("/rotate-cursor.svg") 12 12, grab; }
 /* Fingers need a larger target than the visible handle. */
 .manual-handle::after { content: ""; position: absolute; inset: -6px; }
 @media (pointer: coarse) {
+  .rotate-zone { display: none; }
+  .touch-rotate { position: absolute; z-index: 2; display: grid; place-items: center; width: 44px; height: 44px;
+    transform: translate(-50%, -50%); font: 700 20px/1 var(--font-body); color: var(--ink); }
+  .touch-rotate::before { content: ""; position: absolute; z-index: -1; width: 26px; height: 26px;
+    background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; }
   .manual-handle { width: 16px; height: 16px; }
   .manual-handle::after { inset: -14px; }
 }

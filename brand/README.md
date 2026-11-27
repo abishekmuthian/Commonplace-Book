@@ -54,6 +54,7 @@ When the reader draws their own boxes, the photo becomes a drawing surface besid
 - Handwritten note, sticky note and page tab boxes have a dashed outline in ink at 60%, like the logo.
 - Printed passage boxes have a solid ink outline and highlighter yellow behind the print (multiply blend), like a highlighter swipe. The yellow is never text.
 - The selected box gets a solid ink outline and square white corner handles with ink borders. Focus uses the standard ink-and-highlighter ring.
+- Dragging just outside any corner rotates the box around its center. A curved ink arrow with a white keyline marks the rotation cursor. On touchscreens the selected box shows a curved arrow on a white circular handle with a 44 px touch target. With the box focused, the bracket keys rotate it one degree at a time.
 - Each box carries a small number chip in ink on white, using the body font. The same number appears in the list.
 - For handwritten notes, sticky notes and page tabs, show the linked passage’s box number or **Unlinked** in the list. Use the standard **Linked passage** select for corrections.
 - Nothing animates. Boxes follow the pointer directly.

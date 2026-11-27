@@ -1,3 +1,4 @@
+import { center, radians, type BoxRegion } from "./box-geometry";
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, Schema } from "firebase/ai";
 import { configureFirebase } from "../firebase";
 import { ExtractionResponseError, overlapRatio, parsePassageNotes, parseFields, quickFormat, recoveryFormat, parseRegion, noteMatch, words, type Region } from "./prompts";
@@ -115,21 +116,21 @@ function boxText(response: string) {
 }
 
 /** Reads one reader-drawn box on this device from a full-resolution crop (Chrome reads images at up to 768 px). */
-export async function readBox(bitmap: ImageBitmap, region: Region, kind: BoxKind, signal: AbortSignal) {
+export async function readBox(bitmap: ImageBitmap, region: BoxRegion, kind: BoxKind, signal: AbortSignal) {
   if (!model) throw new Error("Chrome’s on-device model is unavailable.");
-  const crop = await cropRegion(bitmap, region, 768, 768);
-  let data: string;
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = crop.width;
-    canvas.height = crop.height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Chrome could not prepare this box.");
-    context.drawImage(crop, 0, 0);
-    data = canvas.toDataURL("image/png").split(",")[1];
-  } finally {
-    crop.close();
-  }
+  const width = region.width * bitmap.width, height = region.height * bitmap.height;
+  const scale = Math.min(1, 768 / width, 768 / height);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Chrome could not prepare this box.");
+  const c = center(region, bitmap);
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.scale(canvas.width / width, canvas.height / height);
+  context.rotate(-radians(region.angle ?? 0));
+  context.drawImage(bitmap, -c.x, -c.y);
+  const data = canvas.toDataURL("image/png").split(",")[1];
   return boxText((await readLocal(boxPrompts[kind], boxReadFormat, data, signal)).text);
 }
 

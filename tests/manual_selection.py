@@ -6,7 +6,9 @@ Chrome's on-device model is stubbed and network requests are intercepted.
 import base64
 import io
 import json
+import math
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -109,6 +111,11 @@ window.reads=[]; window.LanguageModel={availability:async()=>'available',create:
       return JSON.stringify({passages:window.pageRecovery || []});
     }
     const kind=words.includes('printed book page')?'passage':words.includes('handwritten note')?'note':'marker';
+    if (window.captureManualCrop) {
+      const image = messages.flatMap(m => m.content).find(p => p.type === 'image').value;
+      const canvas = document.createElement('canvas'); canvas.width=image.width; canvas.height=image.height;
+      canvas.getContext('2d').drawImage(image,0,0); window.manualCrop=canvas.toDataURL();
+    }
     window.reads.push(kind);
     return JSON.stringify({text:kind==='passage'?'Drawn printed text':kind==='note'?'private drawn note':''});
   }})};"""
@@ -394,6 +401,60 @@ def verify(browser, dist, width, motion):
     page.wait_for_function("reads.length===4")
     assert reads()[1:] == ["passage"] * 3
 
+    def midpoint(locator):
+        bounds = locator.bounding_box()
+        return (bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+
+    # An outside corner also works before selecting a box. On touch the selected box has a dedicated target.
+    drawn = manual.locator(".manual-box.passage").nth(1)
+    if touch:
+        rotate = manual.locator(".touch-rotate")
+        assert rotate.bounding_box()["width"] >= 44
+    else:
+        drag(at(.86, .9), at(.86, .9))
+        expect(drawn).to_have_attribute("aria-pressed", "false")
+        rotate = drawn.locator(".rotate-zone.ne")
+        rotate.hover()
+        assert "rotate-cursor.svg" in rotate.evaluate("e=>getComputedStyle(e).cursor")
+    origin = midpoint(rotate)
+    cx, cy = midpoint(drawn)
+    dx, dy = origin[0] - cx, origin[1] - cy
+    theta = math.radians(12)
+    end = (cx + dx * math.cos(theta) - dy * math.sin(theta), cy + dy * math.cos(theta) + dx * math.sin(theta))
+    if not touch:
+        page.mouse.move(*origin)
+        page.mouse.down()
+        page.mouse.move(*end, steps=4)
+        page.keyboard.press("Escape")
+        page.mouse.up()
+        expect(drawn).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
+        assert len(reads()) == 4
+        page.mouse.move(*origin)
+        page.mouse.down()
+        page.mouse.move(*end, steps=4)
+        page.mouse.move(*origin, steps=4)
+        page.mouse.up()
+        assert len(reads()) == 4
+    else:
+        cdp.send("Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[dict(x=origin[0], y=origin[1])]))
+        cdp.send("Input.dispatchTouchEvent", dict(type="touchMove", touchPoints=[dict(x=end[0], y=end[1])]))
+        cdp.send("Input.dispatchTouchEvent", dict(type="touchCancel", touchPoints=[]))
+        expect(drawn).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
+        assert len(reads()) == 4
+    drag(origin, end)
+    page.wait_for_function("reads.length===5")
+    expect(drawn).to_have_attribute("aria-pressed", "true")
+    angle = drawn.evaluate("e=>parseFloat(e.style.transform.slice(7))")
+    assert abs(angle - 12) < 1.5, angle
+    assert math.dist(midpoint(drawn), (cx, cy)) < 1
+    # Resize in the rotated frame while keeping the opposite corner fixed.
+    nw = midpoint(drawn.locator(".manual-handle.nw"))
+    se = midpoint(drawn.locator(".manual-handle.se"))
+    drag(se, (se[0] + 8, se[1] + 5))
+    page.wait_for_function("reads.length===6")
+    assert math.dist(nw, midpoint(drawn.locator(".manual-handle.nw"))) < 1
+    assert len(calls) == 2
+
     # Relabel the automatic passage as a note: it is read again as handwriting and leaves the send list.
     manual.locator(".annotation-item").filter(has_text="Auto printed passage").click()
     page.get_by_label("Box type").select_option("note")
@@ -600,10 +661,54 @@ def verify(browser, dist, width, motion):
         verify_recovery(page, calls)
     page.evaluate("window.scanFixture = undefined")
     cloud_calls = len(calls)
+    verify_rotated_crop(page)
+    page.evaluate("window.scanFixture = undefined")
     verify_upload_cancellation(page)
     assert len(calls) == cloud_calls
     assert not errors, errors
     context.close()
+
+
+def verify_rotated_crop(page):
+    # The keyboard-created box is centered at (200, 220), 160 by 40 source pixels.
+    image = Image.new("RGB", (400, 500), "white")
+    pen = ImageDraw.Draw(image)
+    slope = math.tan(math.radians(18))
+    for offset, color in [(0, "black"), (29, "blue")]:
+        pen.line([(x, 220 + (x - 200) * slope + offset) for x in (135, 265)], fill=color, width=3)
+    file = io.BytesIO()
+    image.save(file, "PNG")
+    page.evaluate("""()=>{window.captureManualCrop=true; window.scanFixture={handwritten_note:'',
+      underlined_passage:'',page_header:'',page_number:'',handwritten_note_box:[],underlined_passage_box:[]}}""")
+    page.locator("input[type=file]").set_input_files(dict(name="tilted.png", mimeType="image/png", buffer=file.getvalue()))
+    page.get_by_role("button", name="Select manually").click()
+    expect(page.locator(".manual-box")).to_have_count(0)
+    before = page.evaluate("reads.length")
+    page.get_by_role("button", name="Add printed passage box").click()
+    box = page.locator(".manual-box:focus")
+    expect(box).to_have_count(1)
+    for key in ["]"] * 19 + ["["]:
+        page.keyboard.press(key)
+    page.wait_for_function(f"reads.length === {before + 1}")
+    expect(box).to_have_accessible_name(re.compile("Angle 18 degrees"))
+    data = page.evaluate("manualCrop")
+    crop = Image.open(io.BytesIO(base64.b64decode(data.split(",")[1]))).convert("RGB")
+    assert crop.size == (160, 40), crop.size
+    ink = [(x,y) for y in range(40) for x in range(160) if max(crop.getpixel((x,y))) < 100]
+    xs, ys = zip(*ink)
+    assert max(xs) - min(xs) >= 133 and max(ys) - min(ys) <= 4
+    assert not any(b > r + 50 for r, _, b in zip(*[iter(crop.tobytes())] * 3))
+
+    # Push the tilted selection to the upper edge. Turning farther would leave the page.
+    for _ in range(50):
+        page.keyboard.press("ArrowUp")
+    page.wait_for_function(f"reads.length === {before + 2}")
+    rect = page.locator(".manual-photo").bounding_box()
+    assert abs(box.bounding_box()["y"] - rect["y"]) < .1
+    page.keyboard.press("]")
+    expect(box).to_have_accessible_name(re.compile("Angle 18 degrees"))
+    assert abs(box.bounding_box()["y"] - rect["y"]) < .1
+    page.evaluate("window.captureManualCrop=false")
 
 
 def verify_recovery(page, calls):
