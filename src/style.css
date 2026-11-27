@@ -141,8 +141,8 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 
 .box-kinds { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
 .box-kinds legend, .review-editor legend { font-weight: 600; }
-.box-kinds label, .include-mark { display: inline-flex; align-items: center; gap: .45rem; margin-right: 1rem; }
-.box-kinds label { font-weight: 400; padding: .3rem 0; }
+.box-kinds label, .include-mark { display: inline-flex; align-items: center; gap: .45rem; }
+.box-kinds label { font-weight: 400; padding: .3rem 0; margin-right: 1rem; }
 .box-kinds input, .include-mark input { margin: 0; accent-color: var(--ink); }
 .review-layout, .review-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; }
 .review-figure { margin: 0; align-self: start; position: sticky; top: .75rem; }
@@ -152,6 +152,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .review-list h3 { margin-top: 0; }
 .review-list ul { list-style: none; padding: 0; margin: .5rem 0 1rem; }
 .review-list li { margin-bottom: .6rem; }
+.review-list .actions { margin-top: var(--control-gap); }
 .annotation-item { width: 100%; text-align: left; font-size: .9rem; font-weight: 400; background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); overflow-wrap: anywhere; }
 .annotation-item[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--highlight); }
 .annotation-item span { display: block; white-space: pre-wrap; }
@@ -161,7 +162,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .review-editor select, .review-editor textarea, .review-fields input { width: 100%; }
 .review-editor select, .review-editor textarea { margin-block-end: var(--control-gap); }
 .review-editor .actions button, .review-list .retry { font-size: .85rem; }
-.review-list .retry { margin: .3rem 0; padding: .3rem .8rem; }
+.review-list .retry { padding: .3rem .8rem; }
 @media (max-width: 640px) {
   .review-layout, .review-fields { grid-template-columns: minmax(0,1fr); }
   .review-figure { position: static; }

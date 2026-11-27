@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { boxKinds, countBoxes, matchPassages, kindLabels, type BoxKind, type PageBox } from "./ai/annotations";
 import { center, corners, moveBox, pointDistance, resizeBox, rotateBox, turn, vertices, type BoxRegion, type Corner } from "./ai/box-geometry";
-import { decodePage, readBox, type PageArea } from "./ai/hybrid";
+import { decodePage, encodeBoxCrop, readBox, type PageArea } from "./ai/hybrid";
 import { ExtractionResponseError, type Region, type PageArrow } from "./ai/prompts";
 import { SavePage } from "./SavePage";
 import type { Books, Edition } from "./library";
 import { BookDetails } from "./BookDetails";
 import { CloudEnrichment } from "./CloudEnrichment";
-import { record } from "./diagnostics";
+import { record, type BoxReadStep } from "./diagnostics";
 
 /*
  * Manual selection: the reader draws, moves, resizes and rotates boxes on the page photo with a mouse, touch, pen
@@ -83,17 +83,25 @@ export function ManualSelection(props: Props) {
   const timers = useRef(new Map<string, number>());
   const editor = useRef<HTMLSelectElement>(null);
 
-  useEffect(() => {
+  function getPage() {
+    if (bitmap.current) return bitmap.current;
     const page = decodePage(props.file, props.area);
-    page.catch(() => {});
     bitmap.current = page;
+    page.catch(() => {
+      if (bitmap.current === page) bitmap.current = undefined;
+    });
+    return page;
+  }
+
+  useEffect(() => {
     record(props.scan, "manual", "started", undefined, { boxCounts: countBoxes(props.boxes) });
     const active = reads.current, pending = timers.current;
     return () => {
       cancelAnimationFrame(frame.current);
       active.forEach(controller => controller.abort());
       pending.forEach(timer => clearTimeout(timer));
-      void page.then(b => b.close(), () => {});
+      void bitmap.current?.then(b => b.close(), () => {});
+      bitmap.current = undefined;
     };
   }, []);
 
@@ -134,15 +142,20 @@ export function ManualSelection(props: Props) {
     patch(id, { status: "reading" });
     setConfirmed(undefined);
     record(props.scan, "box_read", "started", undefined, { boxKind: kind });
+    let boxReadStep: BoxReadStep = "decode";
     try {
-      if (!bitmap.current) throw new Error("Chrome could not prepare this photo.");
-      const text = await readBox(await bitmap.current, region, kind, controller.signal);
+      const page = await getPage();
+      controller.signal.throwIfAborted();
+      boxReadStep = "crop";
+      const crop = encodeBoxCrop(page, region);
+      boxReadStep = "model";
+      const text = await readBox(crop, kind, controller.signal);
       record(props.scan, "box_read", "succeeded", undefined, { boxKind: kind });
       patch(id, { text, status: "ready" });
     } catch (error) {
       const aborted = controller.signal.aborted;
       record(props.scan, "box_read", "failed", error, {
-        boxKind: kind, reason: aborted ? "aborted" : error instanceof ExtractionResponseError ? error.reason : "request_error",
+        boxKind: kind, boxReadStep, reason: aborted ? "aborted" : error instanceof ExtractionResponseError ? error.reason : "request_error",
       });
       // A newer read or a removal replaced this one.
       if (!aborted) patch(id, { status: "failed" });
@@ -349,10 +362,12 @@ export function ManualSelection(props: Props) {
                 {(b.text || status(b)) && <span>{status(b) || b.text}</span>}
                 {b.kind !== "passage" && <span>{linkLabel(b)}</span>}
               </button>
-              {b.status === "failed" && <button className="retry" onClick={() => void read(b.id, b.region, b.kind)}>Retry reading</button>}
-              {b.kind === "passage" && <label className="include-mark"><input type="checkbox"
-                aria-label={`Include printed passage ${number(b.id)} for Cloud AI`} checked={included.has(b.id)}
-                onChange={event => { include(b.id, event.target.checked); setConfirmed(undefined); }} /> Include for Cloud AI</label>}
+              {(b.status === "failed" || b.kind === "passage") && <div className="actions">
+                {b.status === "failed" && <button className="retry" onClick={() => void read(b.id, b.region, b.kind)}>Retry reading</button>}
+                {b.kind === "passage" && <label className="include-mark"><input type="checkbox"
+                  aria-label={`Include printed passage ${number(b.id)} for Cloud AI`} checked={included.has(b.id)}
+                  onChange={event => { include(b.id, event.target.checked); setConfirmed(undefined); }} /> Include for Cloud AI</label>}
+              </div>}
             </li>)}</ul>
           </div>;
         })}

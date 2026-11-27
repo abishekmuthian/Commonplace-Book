@@ -6,6 +6,7 @@ import type { CoverSearch } from "./ai/book-covers";
 const prefix = "commonplace.scan.v1.";
 type Stage = "photo" | "extraction" | "manual" | "box_read" | "cloud" | "book_lookup" | "book_cover" | "page_save";
 type Outcome = "started" | "succeeded" | "failed" | "skipped";
+export type BoxReadStep = "decode" | "crop" | "model";
 type Metadata = {
   area?: PageArea;
   attempt?: number;
@@ -16,6 +17,7 @@ type Metadata = {
   sourceCount?: number;
   boxCounts?: Partial<Record<BoxKind, number>>;
   boxKind?: BoxKind;
+  boxReadStep?: BoxReadStep;
   linkedNoteCount?: number;
   textLink?: boolean;
   recovery?: Recovery;

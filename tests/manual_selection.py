@@ -660,8 +660,8 @@ def verify(browser, dist, width, motion):
         assert [call for call in calls if not call[0] and call[1]["underlined_passage"] == note] == []
         verify_recovery(page, calls)
     page.evaluate("window.scanFixture = undefined")
+    verify_rotated_crop(page, calls)
     cloud_calls = len(calls)
-    verify_rotated_crop(page)
     page.evaluate("window.scanFixture = undefined")
     verify_upload_cancellation(page)
     assert len(calls) == cloud_calls
@@ -669,7 +669,7 @@ def verify(browser, dist, width, motion):
     context.close()
 
 
-def verify_rotated_crop(page):
+def verify_rotated_crop(page, calls):
     # The keyboard-created box is centered at (200, 220), 160 by 40 source pixels.
     image = Image.new("RGB", (400, 500), "white")
     pen = ImageDraw.Draw(image)
@@ -681,16 +681,59 @@ def verify_rotated_crop(page):
     page.evaluate("""()=>{window.captureManualCrop=true; window.scanFixture={handwritten_note:'',
       underlined_passage:'',page_header:'',page_number:'',handwritten_note_box:[],underlined_passage_box:[]}}""")
     page.locator("input[type=file]").set_input_files(dict(name="tilted.png", mimeType="image/png", buffer=file.getvalue()))
-    page.get_by_role("button", name="Select manually").click()
+    select_manually = page.get_by_role("button", name="Select manually")
+    select_manually.wait_for()
+    page.evaluate("""() => {
+      const decode = window.createImageBitmap;
+      window.manualDecodes = 0;
+      window.createImageBitmap = function(image, ...args) {
+        if (image instanceof File && ++window.manualDecodes === 1)
+          return Promise.reject(new DOMException('Test page decode failure', 'InvalidStateError'));
+        return decode.call(window, image, ...args);
+      };
+    }""")
+    select_manually.click()
     expect(page.locator(".manual-box")).to_have_count(0)
     before = page.evaluate("reads.length")
     page.get_by_role("button", name="Add printed passage box").click()
-    box = page.locator(".manual-box:focus")
-    expect(box).to_have_count(1)
+    box = page.locator(".manual-box")
+    expect(box).to_be_focused()
     for key in ["]"] * 19 + ["["]:
         page.keyboard.press(key)
-    page.wait_for_function(f"reads.length === {before + 1}")
     expect(box).to_have_accessible_name(re.compile("Angle 18 degrees"))
+    manual = page.locator(".manual-selection")
+    retry = manual.get_by_role("button", name="Retry reading", exact=True)
+    checkbox = manual.get_by_role("checkbox", name="Include printed passage 1 for Cloud AI")
+    expect(retry).to_be_visible()
+    expect(checkbox).to_be_visible()
+    assert page.evaluate("manualDecodes === 1 && reads.length === " + str(before))
+    failure = page.evaluate("""JSON.parse(localStorage[Object.keys(localStorage)
+      .filter(k=>k.startsWith('commonplace.scan')).sort().pop()]).at(-1)""")
+    assert (failure["boxReadStep"], failure["browserError"]) == ("decode", "InvalidStateError")
+    retry.focus()
+    retry.press("Tab")
+    expect(checkbox).to_be_focused()
+    assert checkbox.evaluate("e => e.matches(':focus-visible')")
+    button_rect = retry.bounding_box()
+    label_rect = checkbox.locator("..").bounding_box()
+    gap = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.75")
+    assert max(label_rect["x"] - button_rect["x"] - button_rect["width"],
+               label_rect["y"] - button_rect["y"] - button_rect["height"]) >= gap - 0.5
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    checkbox.uncheck()
+    sent = len(calls)
+    retry.click()
+    expect(manual.locator(".annotation-item")).to_contain_text("Drawn printed text")
+    assert page.evaluate("manualDecodes") == 2 and page.evaluate("reads.length") == before + 1
+    send = manual.get_by_role("button", name="Send to Cloud AI")
+    expect(send).to_be_disabled()
+    checkbox.check()
+    expect(manual.locator(".send-preview dd").last).to_have_text("Drawn printed text")
+    expect(send).to_be_enabled()
+    assert len(calls) == sent
+    send.click()
+    expect(manual.get_by_text("ISBN 9783952506905")).to_be_visible()
+    assert calls[sent] == (False, {"underlined_passage": "Drawn printed text", "page_header": ""})
     data = page.evaluate("manualCrop")
     crop = Image.open(io.BytesIO(base64.b64decode(data.split(",")[1]))).convert("RGB")
     assert crop.size == (160, 40), crop.size
@@ -700,9 +743,11 @@ def verify_rotated_crop(page):
     assert not any(b > r + 50 for r, _, b in zip(*[iter(crop.tobytes())] * 3))
 
     # Push the tilted selection to the upper edge. Turning farther would leave the page.
+    box.focus()
     for _ in range(50):
         page.keyboard.press("ArrowUp")
     page.wait_for_function(f"reads.length === {before + 2}")
+    assert page.evaluate("manualDecodes") == 2
     rect = page.locator(".manual-photo").bounding_box()
     assert abs(box.bounding_box()["y"] - rect["y"]) < .1
     page.keyboard.press("]")

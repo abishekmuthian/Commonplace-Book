@@ -115,9 +115,8 @@ function boxText(response: string) {
   return value.text.trim() as string;
 }
 
-/** Reads one reader-drawn box on this device from a full-resolution crop (Chrome reads images at up to 768 px). */
-export async function readBox(bitmap: ImageBitmap, region: BoxRegion, kind: BoxKind, signal: AbortSignal) {
-  if (!model) throw new Error("Chrome’s on-device model is unavailable.");
+/** Encodes the selected area upright, at the on-device model's 768 px limit. */
+export function encodeBoxCrop(bitmap: ImageBitmap, region: BoxRegion) {
   const width = region.width * bitmap.width, height = region.height * bitmap.height;
   const scale = Math.min(1, 768 / width, 768 / height);
   const canvas = document.createElement("canvas");
@@ -130,7 +129,11 @@ export async function readBox(bitmap: ImageBitmap, region: BoxRegion, kind: BoxK
   context.scale(canvas.width / width, canvas.height / height);
   context.rotate(-radians(region.angle ?? 0));
   context.drawImage(bitmap, -c.x, -c.y);
-  const data = canvas.toDataURL("image/png").split(",")[1];
+  return canvas.toDataURL("image/png").split(",")[1];
+}
+
+export async function readBox(data: string, kind: BoxKind, signal: AbortSignal) {
+  if (!model) throw new Error("Chrome’s on-device model is unavailable.");
   return boxText((await readLocal(boxPrompts[kind], boxReadFormat, data, signal)).text);
 }
 
