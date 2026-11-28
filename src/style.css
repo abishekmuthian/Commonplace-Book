@@ -8,6 +8,8 @@
   --ink-soft: #4a4a4a;   /* secondary text, ink tint that keeps 8.9:1 on white */
   --ink-rule: rgb(17 17 17 / .6); /* the logo's dashed outline: ink at 60% */
   --page: #fafafa;       /* very light page background, as the spec allows */
+  --control-gap: .75rem;
+  --label-gap: .5rem;
   --font-hand: "Indie Flower", "Segoe Print", "Bradley Hand", cursive;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -23,6 +25,13 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
   padding: .5rem 0 1.25rem; border-bottom: 2px dashed var(--ink-rule); }
 header a { display: block; line-height: 0; border-radius: .3rem; }
 header img { display: block; width: clamp(200px, 40vw, 250px); height: auto; }
+.options-trigger { anchor-name: --scanner-options; display: grid; place-items: center; align-self: flex-start; flex: none; margin-inline-start: auto;
+  width: 44px; height: 44px; padding: 0; font-size: 1.6rem; line-height: 1; }
+.options-panel { position: absolute; position-anchor: --scanner-options; inset: auto; top: anchor(bottom); right: anchor(right); margin: .5rem 0 0;
+  box-sizing: border-box; width: min(26rem, calc(100% - 2rem)); padding: .75rem 1rem;
+  border: 2px solid var(--ink); border-radius: .4rem; background: var(--paper); color: var(--ink); }
+.options-panel details + details { border-top: 1px solid var(--pencil); margin-top: .5rem; padding-top: .5rem; }
+.options-panel p { margin: .5rem 0; }
 
 /* Indie Flower is thin, so it only sets large headings (the handwritten voice).
    Body text, labels and transcribed values stay in the plain sans-serif. */
@@ -33,6 +42,7 @@ h2 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 1rem; }
 h3 { font-size: 1.75rem; line-height: 1.2; margin: 1.5rem 0 .5rem; }
 
 section { background: var(--paper); border: 1px solid var(--pencil); border-radius: .4rem; padding: clamp(1rem, 3vw, 2rem); margin-top: 1.5rem; }
+:is(section, .saved-books article) > :is(h2, h3):first-child { margin-block-start: 0; }
 section section { border-style: dashed; border-color: var(--ink-rule); }
 
 button { background: var(--ink); border: 2px solid var(--ink); color: var(--paper); border-radius: .4rem; font: 600 1rem/1.4 var(--font-body);
@@ -42,17 +52,29 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 6px var(--highlight); }
 
 summary { cursor: pointer; font-weight: 600; }
-code { overflow-wrap: anywhere; background: #f2f2f2; padding: .05em .3em; border-radius: .2rem; font-size: .9em; }
-input, textarea { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--pencil); border-radius: .3rem; padding: .45rem .6rem; }
-input:focus-visible, textarea:focus-visible { border-color: var(--ink); }
-input { display: block; margin-top: .5rem; max-width: 100%; box-sizing: border-box; }
+code { overflow-wrap: anywhere; background: var(--page); padding: .05em .3em; border-radius: .2rem; font-size: .9em; }
+input, textarea, select { display: block; max-width: 100%; box-sizing: border-box; margin-block-start: var(--label-gap); font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--pencil); border-radius: .3rem; padding: .45rem .6rem; }
+:is(input, textarea, select):focus-visible { border-color: var(--ink); }
 input[type="file"] { border-style: dashed; border-color: var(--ink-rule); padding: .75rem; }
+.actions, .capture-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
+.capture-controls { align-items: flex-end; }
+.capture-controls label { max-width: 100%; }
+.capture-controls input[hidden] { display: none; }
+.read-photo { margin-top: .75rem; }
+.camera-preview { margin-top: 1rem; }
+.camera-preview video { display: block; width: 100%; max-height: 60vh; object-fit: contain; margin-bottom: .75rem; }
+@media (max-width: 640px) {
+  .capture-controls { flex-direction: column; align-items: flex-start; }
+}
 label { font-weight: 600; }
 label input, label textarea { font-weight: 400; }
 [role="status"], .source { color: var(--ink-soft); }
 .source { font-size: .9rem; }
 dt { color: var(--ink-soft); font-weight: 600; font-size: .9rem; text-transform: uppercase; letter-spacing: .04em; }
 dd { margin: .2rem 0 1rem; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: .8rem; border-left: 4px solid var(--highlight); }
+.linked-note-label { margin: .5rem 0 .15rem; font-size: .9rem; color: var(--ink-soft); }
+.page-notes { margin: 0; padding-inline-start: 1.7em; }
+.page-notes li + li { margin-top: .4rem; }
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; font-size: .9rem; line-height: 1.4; }
 .account small { flex-basis: 100%; }
 section[aria-label="Cloud AI"] label { display: block; margin-bottom: 1rem; }
@@ -62,6 +84,7 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
    Only transform and opacity animate. Yellow sits behind or under ink, never as text. */
 .flight { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(1rem, 3vw, 2rem); align-items: start; margin-top: 1.5rem;
   background: var(--paper); border: 1px solid var(--pencil); border-radius: .4rem; padding: clamp(1rem, 3vw, 2rem); }
+.flight-page { display: grid; justify-items: center; gap: .75rem; min-width: 0; }
 .flight-photo { position: relative; width: min(100%, calc(62vh * var(--ar, .75))); max-width: 100%; justify-self: center; border: 1px solid var(--pencil);
   border-radius: .3rem; background: var(--paper); overflow: hidden; contain: layout paint; }
 .flight-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -78,13 +101,13 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
 .flight-dest strong { display: block; font-size: 1rem; line-height: 1.25; }
 .flight-dest small { display: block; color: var(--ink-soft); font-size: .85rem; line-height: 1.3; }
 .flight-tray { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin-top: .75rem; min-height: 8.5rem; }
-.flight-dest.cloud .flight-tray { min-height: 10rem; }
+.flight-dest.cloud .flight-tray { flex-direction: column; min-height: 10rem; overflow-wrap: anywhere; }
 
 .flier { position: relative; transform-origin: 0 0; min-width: 0; max-width: 100%; }
 .flier.flying { z-index: 2; will-change: transform, opacity; }
 .flight-chip { display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; line-height: 1.3; padding: .3rem .55rem;
   background: var(--paper); border: 1px solid var(--ink); border-radius: .3rem; }
-.flight-chip.waiting { border-style: dashed; border-color: var(--ink-rule); color: var(--ink-soft); }
+.flight-passage { white-space: pre-wrap; }
 .flight-thumb { width: 2.2rem; height: auto; border: 1px solid var(--pencil); border-radius: .15rem; flex: none; }
 .flight-note { width: 100%; max-width: 20rem; }
 .flight-crop { display: block; width: 100%; height: auto; background: var(--paper); border: 1px solid var(--ink); border-radius: .2rem;
@@ -105,3 +128,103 @@ section[aria-label="Cloud AI"] textarea { display: block; width: 100%; min-heigh
   .flight-dest .flight-head svg { width: 2rem; height: 1.6rem; }
 }
 @media (max-width: 380px) { .flight-dests { grid-template-columns: minmax(0, 1fr); } }
+
+.book-cover { width: 8rem; max-width: 100%; height: auto; border: 1px solid var(--pencil); }
+
+.book-edition { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; padding-block: .75rem; }
+.book-imprint { flex: 1 1 13rem; min-width: 0; overflow-wrap: anywhere; }
+.book-imprint strong { color: var(--ink); background: linear-gradient(transparent 80%, var(--highlight) 80%); }
+.book-imprint p { margin: .25rem 0; }
+
+.page-area { margin: .75rem 0; padding: 0; border: 0; }
+.page-area legend { margin-bottom: var(--label-gap); font-weight: 600; }
+
+.box-kinds { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
+.box-kinds legend, .review-editor legend { font-weight: 600; }
+.box-kinds label, .include-mark { display: inline-flex; align-items: center; gap: .45rem; }
+.box-kinds label { font-weight: 400; padding: .3rem 0; margin-right: 1rem; }
+.box-kinds input, .include-mark input { margin: 0; accent-color: var(--ink); }
+.review-layout, .review-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; }
+.review-figure { margin: 0; align-self: start; position: sticky; top: .75rem; }
+.review-photo { position: relative; width: fit-content; margin-inline: auto; max-width: 100%; }
+.review-photo img { display: block; max-width: 100%; max-height: 65vh; }
+.review-figure figcaption { font-size: .85rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+.review-list h3 { margin-top: 0; }
+.review-list ul { list-style: none; padding: 0; margin: .5rem 0 1rem; }
+.review-list li { margin-bottom: .6rem; }
+.review-list .actions { margin-top: var(--control-gap); }
+.annotation-item { width: 100%; text-align: left; font-size: .9rem; font-weight: 400; background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); overflow-wrap: anywhere; }
+.annotation-item[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--highlight); }
+.annotation-item span { display: block; white-space: pre-wrap; }
+.include-mark { font-size: .85rem; font-weight: 400; }
+.review-editor { margin: 1.25rem 0; border: 1px solid var(--pencil); min-width: 0; }
+.review-editor label, .review-fields label { display: block; min-width: 0; }
+.review-editor select, .review-editor textarea, .review-fields input { width: 100%; }
+.review-editor select, .review-editor textarea { margin-block-end: var(--control-gap); }
+.review-editor .actions button, .review-list .retry { font-size: .85rem; }
+.review-list .retry { padding: .3rem .8rem; }
+@media (max-width: 640px) {
+  .review-layout, .review-fields { grid-template-columns: minmax(0,1fr); }
+  .review-figure { position: static; }
+  .review-photo img { max-height: 45vh; }
+}
+
+/* Manual selection: the photo is a drawing surface for mouse, touch and pen. Nothing animates. */
+.manual-photo { overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.manual-photo img { pointer-events: none; }
+.manual-box, .manual-box:hover:not(:disabled) { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border-radius: 0;
+  background: transparent; color: var(--ink); border: 2px dashed var(--ink-rule); box-shadow: none; cursor: move; font: inherit; }
+/* Printed passages read as a highlighter swipe: yellow behind the print, never as text. */
+.manual-box.passage, .manual-box.passage:hover:not(:disabled) { border: 2px solid var(--ink); }
+.manual-box.passage::before { content: ""; position: absolute; inset: 0; background: var(--highlight); opacity: .6; mix-blend-mode: multiply; }
+.manual-box[aria-pressed="true"] { z-index: 1; outline: 2px solid var(--ink); outline-offset: 1px; }
+.manual-box.draft { pointer-events: none; }
+.manual-chip { position: absolute; top: 0; left: 0; padding: 0 .3rem; font: 600 .7rem/1.4 var(--font-body);
+  background: var(--paper); color: var(--ink); border: 1px solid var(--ink); pointer-events: none; }
+.manual-handle { position: absolute; width: 12px; height: 12px; box-sizing: border-box; background: var(--paper); border: 2px solid var(--ink); }
+.manual-handle.nw { left: 0; top: 0; transform: translate(-50%, -50%); cursor: nwse-resize; }
+.manual-handle.ne { right: 0; top: 0; transform: translate(50%, -50%); cursor: nesw-resize; }
+.manual-handle.sw { left: 0; bottom: 0; transform: translate(-50%, 50%); cursor: nesw-resize; }
+.manual-handle.se { right: 0; bottom: 0; transform: translate(50%, 50%); cursor: nwse-resize; }
+/* Each outer corner owns a rotation cursor. The inner square stays above it for resizing. */
+.rotate-zone { position: absolute; width: 22px; height: 22px;
+  cursor: url("/rotate-cursor.svg") 12 12, grab; }
+.rotate-zone.nw { clip-path: circle(100% at 100% 100%); }
+.rotate-zone.ne { clip-path: circle(100% at 0 100%); }
+.rotate-zone.sw { clip-path: circle(100% at 100% 0); }
+.rotate-zone.se { clip-path: circle(100% at 0 0); }
+.rotate-zone.nw, .rotate-zone.sw { right: 100%; }
+.rotate-zone.ne, .rotate-zone.se { left: 100%; }
+.rotate-zone.nw, .rotate-zone.ne { bottom: 100%; }
+.rotate-zone.sw, .rotate-zone.se { top: 100%; }
+.touch-rotate { display: none; }
+.manual-photo:has(.rotate-zone:hover), .manual-photo[data-rotating] { cursor: url("/rotate-cursor.svg") 12 12, grab; }
+/* Fingers need a larger target than the visible handle. */
+.manual-handle::after { content: ""; position: absolute; inset: -6px; }
+@media (pointer: coarse) {
+  .rotate-zone { display: none; }
+  .touch-rotate { position: absolute; z-index: 2; display: grid; place-items: center; width: 44px; height: 44px;
+    transform: translate(-50%, -50%); font: 700 20px/1 var(--font-body); color: var(--ink); }
+  .touch-rotate::before { content: ""; position: absolute; z-index: -1; width: 26px; height: 26px;
+    background: var(--paper); border: 2px solid var(--ink); border-radius: 50%; }
+  .manual-handle { width: 16px; height: 16px; }
+  .manual-handle::after { inset: -14px; }
+}
+.manual-box:focus-visible, .manual-box:hover:focus-visible:not(:disabled),
+.annotation-item:focus-visible, .annotation-item:hover:focus-visible:not(:disabled) { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 6px var(--highlight); }
+/* The list and editor grow as boxes are drawn. Scroll anchoring would then move the page under the pen. */
+html:has(.manual-selection) { overflow-anchor: none; }
+
+.phone-pairing img, .phone-photo { display: block; max-width: 100%; height: auto; margin: 1rem auto; }
+.phone-photo { max-height: 50vh; object-fit: contain; }
+
+.save-page label { display: block; }
+.save-page > select, .save-page > .review-fields, .save-page > label:has(input) { margin-block-end: var(--control-gap); }
+.saved-books article, .library-edition { padding-block: var(--control-gap); border-top: 1px solid var(--pencil); overflow-wrap: anywhere; }
+.library-edition > article:first-of-type { margin-block-start: var(--control-gap); }
+.library-book { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: start;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--pencil); }
+.library-book .book-cover { width: 3.5rem; flex: none; }
+.library-book small { display: block; color: var(--ink-soft); font-weight: 400; }
+.saved-books input[type="search"] { width: 100%; }
+.library-confirm { margin-block: 1rem; padding: 0 1rem 1rem; border: 1px solid var(--ink); overflow-wrap: anywhere; }

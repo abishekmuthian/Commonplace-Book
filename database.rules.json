@@ -1,0 +1,119 @@
+{
+  "rules": {
+    "phoneRooms": {
+      "$owner": {
+        "$invite": {
+          ".read": "auth != null && data.child('created').val() + 300000 > now && (data.child('desktop').val() === auth.uid || data.child('phone').val() === auth.uid)",
+          ".write": "auth != null && ((!data.exists() && $owner === auth.uid && $invite.matches(/^[a-f0-9]{32}$/) && newData.child('desktop').val() === auth.uid && !newData.hasChild('phone') && !newData.hasChild('answer')) || (data.child('desktop').val() === auth.uid && !newData.exists()))",
+          ".validate": "newData.hasChildren(['desktop', 'created', 'offer'])",
+          "desktop": {
+            ".validate": "newData.isString()"
+          },
+          "created": {
+            ".validate": "newData.isNumber() && (data.exists() || newData.val() === now)"
+          },
+          "offer": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32768"
+          },
+          "phone": {
+            ".write": "auth != null && !data.exists() && data.parent().hasChild('desktop') && data.parent().child('desktop').val() !== auth.uid && data.parent().child('created').val() + 300000 > now && newData.val() === auth.uid"
+          },
+          "answer": {
+            ".write": "auth != null && !data.exists() && data.parent().child('phone').val() === auth.uid && data.parent().child('created').val() + 300000 > now",
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32768"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "libraries": {
+      "$uid": {
+        "books": {
+          ".read": "auth != null && auth.uid === $uid",
+          "$book": {
+            ".write": "auth != null && auth.uid === $uid && (newData.exists() || !newData.parent().parent().child('pages').hasChild($book))",
+            ".validate": "newData.hasChild('title')",
+            "title": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "author": {
+              ".validate": "newData.isString()"
+            },
+            "publisher": {
+              ".validate": "newData.isString()"
+            },
+            "year": {
+              ".validate": "newData.isString()"
+            },
+            "isbn": {
+              ".validate": "newData.isString() && newData.val().matches(/^97[89][0-9]{10}$/)"
+            },
+            "covers": {
+              ".validate": "newData.hasChildren()",
+              "$index": {
+                ".validate": "newData.hasChildren(['url','source']) && $index.matches(/^[0-3]$/)",
+                "url": {
+                  ".validate": "newData.isString() && newData.val().matches(/^https:\\/\\/(www\\.orientblackswan\\.com|books\\.google\\.com|covers\\.openlibrary\\.org)\\/.+/)"
+                },
+                "source": {
+                  ".validate": "newData.val() === 'publisher' || newData.val() === 'google_books_search' || newData.val() === 'google_books' || newData.val() === 'open_library'"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "pages": {
+          "$book": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && !newData.exists() && !newData.parent().parent().child('books').hasChild($book)",
+            "$page": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.hasChildren(['label','header','items','revision']) && newData.parent().parent().parent().child('books').hasChild($book) && newData.child('revision').val() === (data.exists() ? data.child('revision').val() + 1 : 1)",
+              "revision": {
+                ".validate": "newData.isNumber()"
+              },
+              "label": {
+                ".validate": "newData.isString() && newData.val().length > 0"
+              },
+              "header": {
+                ".validate": "newData.isString()"
+              },
+              "items": {
+                ".validate": "newData.hasChild('0')",
+                "$index": {
+                  ".validate": "$index.matches(/^(0|[1-9][0-9]*)$/) && newData.hasChildren(['id','kind','text']) && (newData.child('text').val() !== '' || ((newData.child('kind').val() === 'sticky' || newData.child('kind').val() === 'tab') && newData.hasChild('passageId')))",
+                  "id": {
+                    ".validate": "newData.isString() && newData.val().length > 0"
+                  },
+                  "kind": {
+                    ".validate": "newData.val() === 'note' || newData.val() === 'sticky' || newData.val() === 'tab' || newData.val() === 'passage'"
+                  },
+                  "text": {
+                    ".validate": "newData.isString()"
+                  },
+                  "passageId": {
+                    ".validate": "newData.isString() && newData.val().length > 0"
+                  },
+                  "$other": {
+                    ".validate": false
+                  }
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,10 @@
 import { initializeApp } from "firebase/app";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 
 let configuredApp: ReturnType<typeof initializeApp> | undefined;
+
+let appCheck: ReturnType<typeof initializeAppCheck>;
+export function libraryAppCheckToken() { return getToken(appCheck); }
 
 export function configureFirebase() {
   if (configuredApp) return configuredApp;
@@ -17,9 +20,8 @@ export function configureFirebase() {
     if (!token) throw new Error("Add your registered App Check debug token to .env.local and restart Vite.");
     Object.assign(self, { FIREBASE_APPCHECK_DEBUG_TOKEN: token });
   }
-  const authDomain = import.meta.env.VITE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`;
-  const app = initializeApp({ projectId, apiKey, appId, authDomain });
-  initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
+  const app = initializeApp({ projectId, apiKey, appId });
+  appCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
   configuredApp = app;
   return app;
 }

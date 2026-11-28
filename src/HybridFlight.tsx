@@ -6,19 +6,19 @@ import type { Region } from "./ai/prompts";
  * and stays on this device, and the printed passage travels to Cloud AI as text only when the person
  * sends it. Only transform and opacity animate (Web Animations API, compositor-friendly). Each move is
  * measured once with the FLIP technique: the item renders in its final place, and is animated from
- * where it came from. The whole stage is decorative; the status line announces each step in words.
+ * where it came from. Decorative visuals are hidden from assistive technology.
  */
 
 export type FlightResult = {
-  regions: { note?: Region; passage?: Region };
-  noteCrop?: ImageBitmap;
-  note: string;
+  notes: { text: string; region?: Region; crop?: ImageBitmap }[];
+  passages: { id: string; region?: Region; needsReview: boolean }[];
   passage: string;
   header: string;
 };
 export type CloudState = "idle" | "sending" | "sent";
 
-type Props = { previewUrl: string; width: number; height: number; result?: FlightResult; cloud: CloudState };
+type Props = { previewUrl: string; width: number; height: number; result?: FlightResult; cloud: CloudState;
+  retry: boolean; onSelectManually: () => void; onSend: () => void };
 
 const EASE = "cubic-bezier(.2,.7,.2,1)";
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -97,9 +97,8 @@ function useScan(scan: RefObject<HTMLDivElement | null>, photo: RefObject<HTMLDi
   }, [active]);
 }
 
-const truncate = (text: string, max = 160) => text.length > max ? text.slice(0, max).replace(/\s+\S*$/, "") + "…" : text;
 
-export function HybridFlight({ previewUrl, width, height, result, cloud }: Props) {
+export function HybridFlight({ previewUrl, width, height, result, cloud, retry, onSelectManually, onSend }: Props) {
   const photo = useRef<HTMLDivElement>(null);
   const scan = useRef<HTMLDivElement>(null);
   useScan(scan, photo, !result);
@@ -111,52 +110,56 @@ export function HybridFlight({ previewUrl, width, height, result, cloud }: Props
     return () => removeEventListener("resize", finish);
   }, []);
 
-  const { note, passage } = result?.regions ?? {};
+  const eligible = result?.passages.filter(p => !p.needsReview);
+  const origin = eligible?.length === 1 ? eligible[0].region : undefined;
   const at = (region?: Region) => () => regionRect(photo.current, region);
-  const motion = !reducedMotion();
-  const lift = 300, mark = 1300, ready = 1900;
+  const lift = 300, mark = 1300;
+  const printedText = result?.passage && <>
+    <b>Printed passage{cloud === "sending" ? " · sending as text" : cloud === "sent" ? " · sent as text" : ""}</b>
+    <span className="flight-passage">{result.passage}</span>
+  </>;
 
-  return <div className="flight" aria-hidden="true">
-    <div className="flight-photo" ref={photo} style={{ aspectRatio: `${width} / ${height}`, ["--ar" as string]: width / height }}>
-      <img src={previewUrl} alt="" width={width} height={height} decoding="async" />
-      <div className="flight-scan" ref={scan} />
-      {note && result?.noteCrop && <Fade className="flight-hole">
-        <div style={{ left: pct(note.x), top: pct(note.y), width: pct(note.width), height: pct(note.height) }} />
-      </Fade>}
-      {passage && <Mark region={passage} delay={mark} />}
+  return <div className="flight">
+    <div className="flight-page">
+      <div className="flight-photo" aria-hidden="true" ref={photo} style={{ aspectRatio: `${width} / ${height}`, ["--ar" as string]: width / height }}>
+        <img src={previewUrl} alt="" width={width} height={height} decoding="async" />
+        <div className="flight-scan" ref={scan} />
+        {result?.notes.map(({ region: note, crop }, index) => note && crop && <Fade key={index} className="flight-hole">
+          <div style={{ left: pct(note.x), top: pct(note.y), width: pct(note.width), height: pct(note.height) }} />
+        </Fade>)}
+        {result?.passages.map(p => p.region && <Mark key={p.id} region={p.region} delay={mark} />)}
+      </div>
+      {result && <button type="button" onClick={onSelectManually}>Select manually</button>}
     </div>
 
     <div className="flight-dests">
-      <div className="flight-dest">
+      <div className="flight-dest" aria-hidden="true">
         <div className="flight-head"><DeviceIcon /><div><strong>On this device</strong><small>Chrome's built-in model</small></div></div>
         <div className="flight-tray">
           <Flier from={at()} tilt={0} duration={800} className="flight-chip">
             <img src={previewUrl} alt="" className="flight-thumb" style={{ aspectRatio: `${width} / ${height}` }} />
             <span>{result ? "Page photo read" : "Reading page photo…"}</span>
           </Flier>
-          {result && (result.noteCrop && note
-            ? <Flier from={at(note)} delay={lift} duration={1000} tilt={-6} className="flight-note">
-                <Crop bitmap={result.noteCrop} />
+          {result?.notes.map(({ text, region, crop }, index) => crop && region
+            ? <Flier key={index} from={at(region)} delay={lift} duration={1000} tilt={-6} className="flight-note">
+                <Crop bitmap={crop} />
               </Flier>
-            : result.note && <Fade delay={lift} className="flight-slip"><b>Handwritten note · stays here</b><span className="flight-text">{result.note}</span></Fade>)}
+            : <Fade key={index} delay={lift} className="flight-slip"><b>Handwritten note · read on device</b><span className="flight-text">{text}</span></Fade>)}
         </div>
       </div>
 
-      <div className="flight-dest cloud">
+      <div className="flight-dest cloud" role="group" aria-label="Cloud AI">
         <div className="flight-head"><CloudIcon /><div><strong>Cloud AI</strong><small>Gemini, printed text only</small></div></div>
         <div className="flight-tray">
-          {result && result.passage && cloud === "idle" && <Fade delay={motion ? ready : 0} className="flight-chip waiting">
-            <span>Printed passage ready. Review it, then send.</span>
-          </Fade>}
-          {result && result.passage && cloud !== "idle" && <>
-            <Flier from={at(passage)} tilt={4} duration={900} className="flight-slip">
-              <b>Printed passage · {cloud === "sent" ? "sent as text" : "sending as text"}</b><span className="flight-text">{result.passage}</span>
-            </Flier>
-            {result.header && <Flier from={at(passage)} delay={250} tilt={0} duration={700} className="flight-chip">
-              <span>Header · {truncate(result.header, 60)}</span>
-            </Flier>}
-          </>}
-          {result && !result.passage && <Fade delay={motion ? ready : 0} className="flight-chip waiting"><span>No underlined passage found. Nothing to send.</span></Fade>}
+          {result?.passage ? <>
+            {cloud === "idle" ? <div className="flight-slip">{printedText}</div>
+              : <Flier from={at(origin)} tilt={4} duration={900} className="flight-slip">{printedText}</Flier>}
+            {result.header && (cloud === "idle" ? <div className="flight-chip">Header · {result.header}</div>
+              : <Flier from={at(origin)} delay={250} tilt={0} duration={700} className="flight-chip">Header · {result.header}</Flier>)}
+            {cloud !== "sent" && <button type="button" disabled={cloud === "sending"} onClick={onSend}>
+              {cloud === "sending" ? "Sending…" : retry ? "Retry Cloud AI" : "Send to Cloud AI"}
+            </button>}
+          </> : result && <span>No printed passage to send.</span>}
         </div>
       </div>
     </div>
@@ -177,14 +180,14 @@ function Mark({ region, delay }: { region: Region; delay: number }) {
 }
 
 function DeviceIcon() {
-  return <svg viewBox="0 0 52 40" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+  return <svg aria-hidden="true" viewBox="0 0 52 40" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M9 6.5 C 20 5.8, 33 6.3, 43.2 6.1 C 43.6 14, 43.4 21, 43.5 28.3 C 32 28.6, 20 28.2, 8.8 28.4 C 8.6 21, 9.1 13, 9 6.5 Z" />
     <path d="M2.5 33.5 C 18 33.1, 34 33.8, 49.5 33.2 L 46 29.2 M 2.5 33.5 L 6.4 29.1" />
   </svg>;
 }
 
 function CloudIcon() {
-  return <svg viewBox="0 0 52 40" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+  return <svg aria-hidden="true" viewBox="0 0 52 40" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M13 31.5 C 5.5 31.8, 3.2 23.5, 9.6 20.6 C 9 12.5, 18.5 9.4, 23 14.6 C 26.5 6.8, 39.4 8, 39.6 17.8 C 47.6 17.6, 49.4 30.8, 40.4 31.3 C 31 31.7, 22 31.2, 13 31.5 Z" />
   </svg>;
 }
