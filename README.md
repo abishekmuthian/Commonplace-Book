@@ -2,16 +2,22 @@
 
 # Commonplace Book
 
-Remember the question you wrote in the margin, but forget which book it was in? Commonplace Book reads a photo of the page in desktop Chrome, pairs your handwritten question with the passage you marked, and lets you find the saved page later using words from your own question.
+For those who love annotating books, **there was no easy way to save the annotations digitally without compromising privacy**.  Book annotations often contain sensitive or personal information which the reader wouldn't want to be read by a cloud AI.
+
+But now with Commonplace Book, we can save handwritten annotations digitally using Firebase AI Logic Hybrid Inference; On-device model analyses the handwritten notes and cloud model analyses the printed passages. Save the handwritten annotations, printed passages, sticky notes, page tabs by book title and retrieve them easily with Commonplace Book.
+
+![Commonplace Book reads a photo of a book page and shows what stays on the device and what can be sent to Cloud AI.](demo-gif/page-read.gif)
 
 ## Try it in desktop Chrome
 
 1. Open the hosted application link under **Additional Info** in the Devpost submission using desktop Google Chrome. On first use, follow **Chrome setup** in the gear menu to enable the multimodal Prompt API and prepare Chrome for the model download.
 2. Choose a JPEG or PNG of a page with an underlined sentence and a handwritten note beside it. You can also pair a phone camera by QR code. The phone sends the photo directly to the desktop over WebRTC. [Photo and pairing instructions](#scan-a-page)
 3. Compare the quotation and linked note with the page. If Chrome misses an underline or misreads your handwriting, choose **Select manually**, draw a box around the words and correct the transcription. [Manual selection](#manual-selection)
-4. Read the printed passage and running header in the **Cloud AI** preview. Choose **Send to Cloud AI** for a summary, suggested tags and a book lookup. You can also go straight to **Save page**, enter the title and author, and save. In **Search saved books**, try the author's surname plus a word from your margin note. [Cloud preview screenshot](docs/screenshots/hybrid-flight/2-ready-to-send.png) · [Saved books](#save-a-page-and-reopen-a-book)
+4. Read the printed passage and running header in the **Cloud AI** preview. Choose **Send to Cloud AI** for a summary, suggested tags and a book lookup. You can also go straight to **Save page**, enter the title and author, and save. In **Search saved books**, try the author's surname plus a word from your annotation. [Cloud preview screenshot](docs/screenshots/hybrid-flight/2-ready-to-send.png) · [Saved books](#save-a-page-and-reopen-a-book)
 
 ## How Commonplace Book uses Firebase AI Logic
+
+![Commonplace Book architecture. Desktop Chrome reads the page photo on device through Firebase AI Logic. Send to Cloud AI shares selected print and the running header with Gemini for enrichment and book identification. Save page separately stores transcribed notes and passages in the reader’s Firebase library.](docs/architecture.png)
 
 Chrome reads the photo and any correction crops through Firebase AI Logic with `ONLY_ON_DEVICE`. If the extracted quotation repeats the handwritten note and a second local read cannot resolve it, the app holds that quotation for review. **Send to Cloud AI** uses the previewed print and header for text enrichment with `PREFER_IN_CLOUD`. A subsequent Google Search–grounded call uses those clues and any suggested title or author to identify the book. The edition appears when the response includes a title and a web source. [Runtime model calls](src/ai/hybrid.ts) · [Firebase App Check initialization](src/firebase.ts)
 
@@ -21,13 +27,29 @@ Photos and crops stay on your devices. **Save page** writes the transcribed text
 
 1. Use Node 24.12+ and run `npm ci`.
 2. Register a Firebase web app and enable Firebase AI Logic with the Gemini Developer API. In Google Cloud Fraud Defense, create a score-based Web key for your deployment hostname. Register that key under the web app’s reCAPTCHA Enterprise provider in Firebase App Check. Verify token requests before enabling enforcement for AI Logic.
-3. Copy `.env.example` to `.env.local`. Enter the web app's Firebase configuration and reCAPTCHA site key. For local development, generate a UUID, register it under App Check → Manage debug tokens, and use it as the debug token.
+3. Copy `.env.example` to `.env.local`. Enter the web app's Firebase configuration and reCAPTCHA site key. For local development, generate a UUID, register it under App Check → Manage debug tokens, and use it as the debug token. [Environment variables](#environment-variables)
    For book covers, enable the **Books API** in the same Google Cloud project. Create two browser keys and restrict both to **Books API** only. Under **Websites**, allow only `http://localhost:5173/*` for the development key and only your deployed HTTPS origin followed by `/*` for the production key. Set `VITE_GOOGLE_BOOKS_API_KEY` in `.env.local` to the development key and in `.env.production.local` to the production key. Without a Books API key, covers depend on identifiers from the lookup.
 4. Run `npm run dev` and open localhost in desktop Google Chrome. The gear menu contains **Chrome setup** and **Settings**. Follow [Scan a page](#scan-a-page) to try a known page.
 5. Compare the handwritten notes and their linked quotations, printed running header and page number against a known page. Check the SDK inference source. Include a multiline note and separate notes beside the header and page number. Inspect DevTools Network during each scan for image or note payloads.
 6. Follow [Deploy to Firebase Hosting](#deploy-to-firebase-hosting). Repeat the scan at your deployed URL in a clean Chrome profile, testing with the multimodal flag disabled and enabled.
 
 The localhost and hosted inference checks require a configured project and a compatible Chrome installation.
+
+### Environment variables
+
+| Variable | When to set it | Purpose |
+| --- | --- | --- |
+| `VITE_FIREBASE_PROJECT_ID` | Required | Identifies the Firebase project. Copy `projectId` from the Firebase web app configuration. |
+| `VITE_FIREBASE_API_KEY` | Required | Provides the Firebase web API key used by the SDK. Copy `apiKey` from the web app configuration. |
+| `VITE_FIREBASE_APP_ID` | Required | Identifies the registered Firebase web app. Copy `appId` from the web app configuration. |
+| `VITE_MESSAGING_SENDER_ID` | Unused by this app. Leave blank. | Firebase's `messagingSenderId` identifies the Firebase Cloud Messaging sender. |
+| `VITE_AUTH_DOMAIN` | Unused by this app. Leave blank. | Firebase's `authDomain` is the domain for hosted sign-in flows such as pop-ups and redirects. |
+| `VITE_STORAGE_BUCKET` | Unused by this app. Leave blank. | Firebase's `storageBucket` specifies the default bucket for Cloud Storage for Firebase. |
+| `VITE_RECAPTCHA_SITE_KEY` | Required | Supplies the reCAPTCHA Enterprise site key registered with Firebase App Check. |
+| `VITE_APP_CHECK_DEBUG_TOKEN` | Required for Vite development on `localhost` or `127.0.0.1`. Leave blank in production. | Authenticates local App Check requests using a token registered in the Firebase console. |
+| `VITE_GOOGLE_BOOKS_API_KEY` | Optional | Lets the app search Google Books for covers. Use a browser key restricted to the Books API and the site's URLs. |
+| `VITE_FIREBASE_DATABASE_URL` | Required for phone pairing and saved books | Selects the Realtime Database instance that carries pairing signals and stores the library. Use the full HTTPS instance URL. |
+| `VITE_PHONE_CAPTURE_ORIGIN` | Optional | Sets the HTTPS origin for the phone's `/capture` QR link and adds its hostname to Vite's allowed hosts. To test phone capture against your local Vite server, use an HTTPS tunnel such as ngrok and set this to its HTTPS forwarding origin. Without an override, the QR uses the current hosted HTTPS origin or the built-in hosted origin when run locally. [ngrok setup](#test-with-a-phone-through-ngrok) |
 
 ## Deploy to Firebase Hosting
 
@@ -115,3 +137,7 @@ Once the selected passages have been read, check the preview. It shows the selec
 Choose **Save page** to keep the text and its passage links, even if you skip Cloud AI. In **Saved books**, each linked sticky note or page tab appears beneath its quotation. A blank marker appears there as **Unlabeled** only when its linked quotation is also saved. The editable boxes last until the next scan or reload.
 
 With desktop Chrome, Pillow and Playwright for Python installed, run `python tests/manual_selection.py` for the offline browser regression checks of automatic selection, cancelling a read from a file upload, and manual box drawing with a mouse, touch and keyboard. The checks also simulate other browsers and phones to check the notice, and that `/capture` still opens without it. The script builds a temporary bundle with dummy Firebase configuration and intercepts network requests.
+
+## License
+
+Copyright 2026 ABISHEK MUTHIAN. Released under the [Apache License 2.0](LICENSE).
