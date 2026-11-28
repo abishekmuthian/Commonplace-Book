@@ -76,6 +76,8 @@ Choose how to get the page photo. Chrome prepares the local model the first time
 
 If camera access is denied on the phone, allow it in the site's permissions or use **Choose photo** on the phone.
 
+To try the scanner, use **Choose file** to upload one of the three images of varying complexity in [sample-book-pages](sample-book-pages/). Automatic selection works with [post-it-focus.png](sample-book-pages/post-it-focus.png). The other two images may require manual selection.
+
 For any of these inputs, a photo wider than it is tall prompts you to choose **Left page**, **Right page**, or **Whole photo**. For a centered spread, read one half at a time. Each new scan replaces the previous transcription. Select **Stop reading** to cancel a local read. After a stopped or failed read, **Retry reading** scans the same photo and page area again. Select **Select manually** to correct a completed selection.
 
 ## Save a page and reopen a book
