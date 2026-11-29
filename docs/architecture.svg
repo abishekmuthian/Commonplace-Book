@@ -135,13 +135,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <path d="M0 0 Q164 -2 328 1 L330 139 Q180 137 1 140Z" fill="white" stroke="#111111" stroke-width="1.8"/>
       <path class="rule" d="M18 19h90 M18 28h137 M18 87h161 M18 97h145 M18 107h160 M18 117h124"/>
       <path d="m15 43 170 -2 -2 32 -168 1Z" fill="#fff04d"/>
-      <text x="20" y="63" style="font:19px Georgia,serif">“Seeking pleasure”</text>
+      <text x="20" y="63" style="font:19px Georgia,serif">“Silence can help.”</text>
       <path d="M22 68q70 1 154 -2" class="outline" style="stroke-width:1.4"/>
       <path d="m192 80 122 -1 1 39 -125 1Z" fill="none" stroke="#111111" stroke-opacity=".6" stroke-dasharray="5 4"/>
       <path d="m222 72 -4 -8 m30 7 -1 -9 m25 8 2 -8" class="outline" style="stroke-width:1.6"/>
-      <g transform="rotate(5 248 37)">
-        <path d="M173 13q69 -3 141 0l-1 45 -141 1Z" fill="#ffffff" stroke="#111111" stroke-width="1.7"/>
-        <text x="183" y="44" class="hand" style="font-size:28px">Pleasure?</text>
+      <g transform="translate(0 -12) rotate(5 235 37)">
+        <path d="M146 13q88 -3 177 0l-1 45 -177 1Z" fill="#ffffff" stroke="#111111" stroke-width="1.7"/>
+        <text x="235" y="44" text-anchor="middle" class="hand" style="font-size:28px">When I teach?</text>
       </g>
     </g>
     <path d="M422 251h48" class="arrow"/>
