@@ -2,9 +2,9 @@
 
 # Commonplace Book
 
-For those who love annotating books, **there was no easy way to save the annotations digitally without compromising privacy**.  Book annotations often contain sensitive or personal information which the reader wouldn't want to be read by a cloud AI.
+For those who love annotating books, **there is no easy way to save the annotations digitally without compromising privacy**.  Book annotations often contain sensitive or personal information which the reader wouldn't want to be read by a cloud AI.
 
-But now with Commonplace Book, we can save handwritten annotations digitally using Firebase AI Logic Hybrid Inference; On-device model analyses the handwritten notes and cloud model analyses the printed passages. Save the handwritten annotations, printed passages, sticky notes, page tabs by book title and retrieve them easily with Commonplace Book.
+But now with Commonplace Book, we can save handwritten annotations digitally using **Firebase AI Logic Hybrid Inference**; On-device model analyses the handwritten notes and cloud model analyses the printed passages. Save the handwritten annotations, printed passages, sticky notes, page tabs by book title and retrieve them easily with Commonplace Book.
 
 ![Commonplace Book reads a photo of a book page and shows what stays on the device and what can be sent to Cloud AI.](demo-gif/page-read.gif)
 
