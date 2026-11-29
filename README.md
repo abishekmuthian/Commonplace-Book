@@ -19,9 +19,13 @@ But now with Commonplace Book, we can save handwritten annotations digitally usi
 
 ![Commonplace Book architecture. Desktop Chrome reads the page photo on device through Firebase AI Logic. Send to Cloud AI shares selected print and the running header with Gemini for enrichment and book identification. Save page separately stores transcribed notes and passages in the reader’s Firebase library.](docs/architecture.png)
 
-Chrome reads the photo and any correction crops through Firebase AI Logic with `ONLY_ON_DEVICE`. If the extracted quotation repeats the handwritten note and a second local read cannot resolve it, the app holds that quotation for review. **Send to Cloud AI** uses the previewed print and header for text enrichment with `PREFER_IN_CLOUD`. A subsequent Google Search–grounded call uses those clues and any suggested title or author to identify the book. The edition appears when the response includes a title and a web source. [Runtime model calls](src/ai/hybrid.ts) · [Firebase App Check initialization](src/firebase.ts)
+Commonplace Book finds the handwritten notes and marked passages from an annotated book using on-device model for privacy, it sends the printed passages to the cloud model on approval from the user for finding the book details. Commonplace Book uses **WebRTC** to securely upload photos of book pages to the desktop web application.
 
-Photos and crops stay on your devices. **Save page** writes the transcribed text, including handwriting, passage links and edition details to your owner-only Firebase library. Unsaved scans last until the next scan or reload. [Library access rules](database.rules.json)
+Chrome reads the photo through Firebase AI Logic with `ONLY_ON_DEVICE`. If a quotation repeats the handwritten note and a second on-device read cannot identify the printed words, the app leaves that quotation out of the Cloud AI preview. User then needs to manually select the handwritten notes and printed passages by drawing boxes over the book page image which is transcribed by the on-device model.  **Send to Cloud AI** uses the previewed print and header for text enrichment with `PREFER_IN_CLOUD`.  
+
+A subsequent **Google Search grounded call** uses those clues(without handwritten notes) and any suggested title or author to identify the book. The app shows the edition details when Gemini(cloud) returns a book title and cites at least one web source. It then uses "Google Books API" to get the cover of the book. [Runtime model calls](src/ai/hybrid.ts) · [Firebase App Check initialization](src/firebase.ts)
+
+Book data along with annotations and the linked marked passages are stored in the **Firebase Realtime Database**(owner-only) using anonymous accounts. Unsaved scans last until the next scan or reload. [Library access rules](database.rules.json)
 
 ## Run the extraction check
 
